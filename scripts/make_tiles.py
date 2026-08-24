@@ -73,16 +73,20 @@ def retile(png_path, year):
 
 
 def main():
+    only = sys.argv[1] if len(sys.argv) > 1 else None   # 指定年份只切该年(增量)
     meta = json.load(open(os.path.join(MAPS, "meta.json")))
-    done = {}
+    tiles_path = os.path.join(MAPS, "tiles.json")
+    done = json.load(open(tiles_path)) if (only and os.path.exists(tiles_path)) else {}
     for m in meta:
+        if only and str(m["year"]) != only:
+            continue
         png = os.path.join(MAPS, m["file"])
         if not os.path.exists(png):
             continue
         n = retile(png, m["year"])
         done[str(m["year"])] = True
         print(f"[ok] {m['year']}: {n} tiles")
-    json.dump(done, open(os.path.join(MAPS, "tiles.json"), "w"), indent=1)
+    json.dump(done, open(tiles_path, "w"), indent=1)
     print("tiles.json:", sorted(done, key=int))
 
 

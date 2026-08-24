@@ -611,8 +611,9 @@ function applyHash() {
 
 /* ---------------- 启动 ---------------- */
 Promise.all([
-  fetch(MAPS_DIR + "meta.json").then(r => r.json()),
-  fetch(MAPS_DIR + "tiles.json").then(r => r.ok ? r.json() : {}).catch(() => ({})),
+  // 静态服务器(如 python http.server)无缓存头, 配置文件用启发式缓存会滞后于磁盘; no-cache 走 304 重验证
+  fetch(MAPS_DIR + "meta.json", { cache: "no-cache" }).then(r => r.json()),
+  fetch(MAPS_DIR + "tiles.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : {}).catch(() => ({})),
 ]).then(([meta, tiles]) => {
   ERAS = meta.map(m => ({
     year: m.year, file: m.file, title: m.title, title_short: m.title_short,
