@@ -101,6 +101,19 @@
   .poi-timeline .t.past { opacity: .55; }
   .poi-src { margin-top: 6px; font-size: 11px; color: #999; }
 
+  /* ---------- 导览解说卡 ---------- */
+  #tour-card { left: 12px; bottom: 110px; width: 360px; display: none; z-index: 1100; }
+  #tour-card .tour-head { display: flex; justify-content: space-between; align-items: baseline; }
+  #tour-card .tour-era { color: var(--accent); font-weight: 800; font-size: 20px; letter-spacing: 1px; }
+  #tour-card .tour-step { color: #888; font-size: 11px; }
+  #tour-card h3 { margin: 4px 0 6px; font-size: 15.5px; color: #fff; }
+  #tour-card .tour-text { color: #ccc; font-size: 12.5px; user-select: text; }
+  #tour-card .tour-bar { height: 3px; background: #3d4356; border-radius: 2px; overflow: hidden; margin-top: 10px; }
+  #tour-card .tour-bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+  #tour-card .tour-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  #tour-card .tour-foot .ctl { padding: 4px 10px; font-size: 12px; }
+  #tour-card .tour-foot #tour-exit { margin-left: auto; }
+
   .leaflet-container { background: #101216; }
 </style>
 </head>
@@ -109,6 +122,17 @@
 <div id="map2"></div>
 <div id="swipe-handle"></div>
 <div id="lens-wrap"><div id="lens"></div><div id="lens-tag"></div></div>
+<div id="tour-card" class="panel">
+  <div class="tour-head"><span class="tour-era"></span><span class="tour-step"></span></div>
+  <h3></h3>
+  <div class="tour-text"></div>
+  <div class="tour-bar"><i></i></div>
+  <div class="tour-foot">
+    <button class="ctl" id="tour-prev">⏮ 上一步</button>
+    <button class="ctl" id="tour-next">下一步 ⏭</button>
+    <button class="ctl" id="tour-exit">✕ 退出</button>
+  </div>
+</div>
 
 <div id="about" class="panel">
   <h1>上海时间地图 <span style="font-weight:400;color:#999;font-size:12px">1855 → 2025</span></h1>
@@ -146,6 +170,7 @@
     <button class="ctl" id="btn-play">▶ 穿越播放</button>
     <button class="ctl" id="btn-compare">⇄ 卷帘对比</button>
     <button class="ctl" id="btn-lens">🔍 放大镜</button>
+    <button class="ctl" id="btn-tour">🎬 时间之旅</button>
   </div>
 </div>
 
@@ -428,6 +453,89 @@ function togglePlay() {
   } else clearInterval(playTimer);
 }
 
+/* ---------------- 导览模式（时间之旅）----------------
+   每一站 = {year, center, zoom, title, text, dwell}；可选 poi=POI_DATA 坐标(到站后自动弹改名卡)，
+   compare=true 到站自动开卷帘。放映机只做三件事：setEra 切年代 → flyTo 飞镜头 → 定时进下一站。 */
+const TOUR_STOPS = [
+  { year: 1855, center: [31.2195, 121.4930], zoom: 14, dwell: 9000, title: "城墙里的江南县城",
+    text: "故事从一座明代城墙环抱的县城开始。开埠仅十二年，城内仍是江南市井，城外河浜纵横、稻田片片。谁能想到，这里将在百年后成为远东第一大都市。" },
+  { year: 1855, center: [31.2338, 121.4797], zoom: 15, poi: [31.2338, 121.4797], title: "洋泾浜：一河两界",
+    text: "县城北面这条小河叫洋泾浜，是英租界与法租界的界河，两岸制度、语言各异，『洋泾浜英语』由此得名。1916 年填浜筑路，成了今天的延安东路。" },
+  { year: 1914, center: [31.2443, 121.4900], zoom: 15, poi: [31.2443, 121.4900], title: "外白渡桥就位",
+    text: "苏州河汇入黄浦江的口岸。1856 年这里还是收费的木桥，1907 年换成钢桁架桥——1914 年的地图上，它已是你今天熟悉的样子。" },
+  { year: 1914, center: [31.2280, 121.4692], zoom: 15, poi: [31.2280, 121.4692], title: "跑马厅圈下的城市中心",
+    text: "英国跑马总会圈下城区中心大片土地建第三跑马场。1951–52 年，这块地改建为人民广场与人民公园——上海地理中心的功能，延续了一个半世纪。" },
+  { year: 1914, center: [31.2200, 121.4590], zoom: 15, poi: [31.2200, 121.4590], title: "越界筑路的霞飞路",
+    text: "法租界一路向西越界筑路，1915 年这条林荫大道以法国元帅霞飞命名。它就是今天的淮海中路，此后一个世纪始终是上海最时髦的街道。" },
+  { year: 1914, center: [31.2205, 121.4905], zoom: 15, title: "拆城墙：边界变成路名",
+    text: "1912–1914 年，阻碍交通的明代城墙被整体拆除，墙基填壕筑成环城圆路——人民路与中华路。老县城的边界，从此只留在两条路名里。" },
+  { year: 1928, center: [31.2360, 121.4760], zoom: 16, poi: [31.2360, 121.4760], title: "南京路：亚洲第一街",
+    text: "俗称『大马路』的花园弄 1865 年定名南京路。到 1920 年代，先施、永安、新新、大新四大公司在此竞技，南京路已是亚洲最繁华的商业街。" },
+  { year: 1928, center: [31.2246, 121.4324], zoom: 15, poi: [31.2246, 121.4324], title: "租界西缘的圣约翰大学",
+    text: "越过租界西缘，苏州河拐弯处是 1879 年创立的圣约翰大学。1952 年院系调整后校园交给华东政法——地图上这片校园的格局，保留至今。" },
+  { year: 1945, center: [31.2350, 121.4750], zoom: 13, title: "战后：租界百年落幕",
+    text: "抗战胜利，百年租界史结束，上海完整回到中国手中。拉远看 1945 年的全城：道路骨架已经成型，城市在战损中等待复兴。" },
+  { year: 1973, center: [31.2730, 121.4670], zoom: 15, poi: [31.2730, 121.4670], title: "公园与广场的年代",
+    text: "跑马厅成了人民广场，虹口公园 1956 年因鲁迅墓迁入更名鲁迅公园。绿地与广场，重塑了这座工业城市的公共空间。" },
+  { year: 1973, center: [31.2355, 121.4800], zoom: 15, compare: true, dwell: 12000, title: "今昔对比：拖动金色分界线",
+    text: "把 1973 年的上海与今天并排放置。试着拖动金色分割线——左边是半个世纪前的街巷，右边是此刻的都市。" },
+  { year: 2025, center: [31.2280, 121.4750], zoom: 13, title: "回到今天",
+    text: "一百七十年，从县城到远东大都市，再到今天的全球城市。故事讲完了——现在，时间轴交给你：随时去任何一个年份看看。" },
+];
+let tourOn = false, tourIdx = 0, tourTimer = 0, tourToken = 0;
+const tourCard = document.getElementById("tour-card");
+const tourBtn = document.getElementById("btn-tour");
+
+function tourGo(i) {
+  tourIdx = Math.max(0, Math.min(TOUR_STOPS.length - 1, i));
+  const s = TOUR_STOPS[tourIdx];
+  if (playing) togglePlay();                                  // 导览接管, 停掉穿越播放
+  const ei = ERAS.findIndex(e => e.year === s.year);
+  if (ei >= 0) setEra(ei);
+  if (s.compare ? !compareMode : compareMode) toggleCompare(); // 到站对齐卷帘状态(2025 由 setEra 自动关)
+  map.flyTo(s.center, s.zoom, { duration: 2.2 });
+  tourCard.querySelector(".tour-era").textContent = s.year;
+  tourCard.querySelector(".tour-step").textContent = `${tourIdx + 1} / ${TOUR_STOPS.length}`;
+  tourCard.querySelector("h3").textContent = s.title;
+  tourCard.querySelector(".tour-text").textContent = s.text;
+  // POI 改名卡: 飞行落定后弹出。token 防止快速切站时上一站的 moveend 迟到开错卡
+  const tok = ++tourToken;
+  map.once("moveend", () => {
+    if (!tourOn || tok !== tourToken || !s.poi || !poiLayer) return;
+    poiLayer.eachLayer(mk => { if (mk.getLatLng().equals(s.poi)) mk.openPopup(); });
+  });
+  // 本站停留计时 + 进度条
+  clearTimeout(tourTimer);
+  const dwell = s.dwell ?? 8000;
+  tourTimer = setTimeout(() => {
+    if (!tourOn) return;
+    if (tourIdx >= TOUR_STOPS.length - 1) exitTour();
+    else tourGo(tourIdx + 1);
+  }, dwell);
+  const bar = tourCard.querySelector(".tour-bar i");
+  bar.style.transition = "none"; bar.style.width = "0";
+  void bar.offsetWidth;                                       // 强制 reflow, 重启动画
+  bar.style.transition = `width ${dwell}ms linear`; bar.style.width = "100%";
+}
+function enterTour() {
+  tourOn = true;
+  if (lensOn) toggleLens();
+  tourBtn.textContent = "✕ 结束导览"; tourBtn.classList.add("on");
+  tourCard.style.display = "block";
+  tourGo(0);
+}
+function exitTour() {
+  tourOn = false; tourToken++;
+  clearTimeout(tourTimer);
+  tourCard.style.display = "none";
+  map.closePopup();
+  tourBtn.textContent = "🎬 时间之旅"; tourBtn.classList.remove("on");
+}
+tourBtn.addEventListener("click", () => tourOn ? exitTour() : enterTour());
+document.getElementById("tour-prev").addEventListener("click", () => tourGo(tourIdx - 1));
+document.getElementById("tour-next").addEventListener("click", () => tourGo(tourIdx + 1));
+document.getElementById("tour-exit").addEventListener("click", exitTour);
+
 /* ---------------- URL hash 状态 ---------------- */
 function updateHash() {
   const c = map.getCenter();
@@ -493,7 +601,7 @@ document.getElementById("chip-poi").classList.add("on");
 
 /* 键盘: ←→ 切时代, Esc 关放大镜/卷帘; Esc 不受输入框焦点影响(点了复选框/滑杆也能退出) */
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") { if (lensOn) toggleLens(); if (compareMode) toggleCompare(); return; }
+  if (e.key === "Escape") { if (tourOn) exitTour(); if (lensOn) toggleLens(); if (compareMode) toggleCompare(); return; }
   if (e.target.tagName === "INPUT") return;
   if (e.key === "ArrowRight") setEra(currentEra + 1);
   else if (e.key === "ArrowLeft") setEra(currentEra - 1);
