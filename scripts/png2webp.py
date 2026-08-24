@@ -56,9 +56,11 @@ def main():
     if errs or bad: sys.exit(1)
 
     if "--clean" in sys.argv:
+        removed = 0
         for p, st in results:
-            if st == "ok": os.remove(p)
-        print("已删除 .png 原件")
+            if os.path.exists(p[:-4] + ".webp"):   # 只要 webp 在(含此前已转的)就删 png
+                os.remove(p); removed += 1
+        print(f"已删除 {removed} 个 .png 原件")
 
 if __name__ == "__main__":
     main()
