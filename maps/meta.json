@@ -1,0 +1,77 @@
+[
+  {
+    "file": "shanghai-1855.png",
+    "year": 1855,
+    "title": "Ground Plan of the Foreign Settlement (英租界平面图)",
+    "title_short": "1855 · 英租界平面图",
+    "druid": "cp231qk1515",
+    "bbox": [
+      121.42,
+      31.165,
+      121.525,
+      31.295
+    ],
+    "attribution": "地图: Virtual Shanghai 项目 (virtualshanghai.net), 经 Stanford Digital Repository 配准发布, 公有领域 (CC Public Domain Mark)",
+    "source": "https://purl.stanford.edu/cp231qk1515"
+  },
+  {
+    "file": "shanghai-1914.png",
+    "year": 1914,
+    "title": "The New Map of Shanghai City (新上海地图)",
+    "title_short": "1914 · 新上海地图",
+    "druid": "gh720pr2699",
+    "bbox": [
+      121.42,
+      31.165,
+      121.525,
+      31.295
+    ],
+    "attribution": "地图: Virtual Shanghai 项目 (virtualshanghai.net), 经 Stanford Digital Repository 配准发布, 公有领域 (CC Public Domain Mark)",
+    "source": "https://purl.stanford.edu/gh720pr2699"
+  },
+  {
+    "file": "shanghai-1928.png",
+    "year": 1928,
+    "title": "Map of Shanghai (上海地图)",
+    "title_short": "1928 · 上海地图",
+    "druid": "nh811hh4637",
+    "bbox": [
+      121.42,
+      31.165,
+      121.525,
+      31.295
+    ],
+    "attribution": "地图: Virtual Shanghai 项目 (virtualshanghai.net), 经 Stanford Digital Repository 配准发布, 公有领域 (CC Public Domain Mark)",
+    "source": "https://purl.stanford.edu/nh811hh4637"
+  },
+  {
+    "file": "shanghai-1945.png",
+    "year": 1945,
+    "title": "New Map of Shanghai, July 1945 (新上海地图)",
+    "title_short": "1945 · 新上海地图",
+    "druid": "cg169bt4299",
+    "bbox": [
+      121.42,
+      31.165,
+      121.525,
+      31.295
+    ],
+    "attribution": "地图: Virtual Shanghai 项目 (virtualshanghai.net), 经 Stanford Digital Repository 配准发布, 公有领域 (CC Public Domain Mark)",
+    "source": "https://purl.stanford.edu/cg169bt4299"
+  },
+  {
+    "file": "shanghai-1973.png",
+    "year": 1973,
+    "title": "Шанхай / Shanghai, 1973 (俄文版上海市街图)",
+    "title_short": "1973 · 俄文上海城市图",
+    "druid": "zj386tq6375",
+    "bbox": [
+      121.42,
+      31.165,
+      121.525,
+      31.295
+    ],
+    "attribution": "地图: Virtual Shanghai 项目 (virtualshanghai.net), 经 Stanford Digital Repository 配准发布, 公有领域 (CC Public Domain Mark)",
+    "source": "https://purl.stanford.edu/zj386tq6375"
+  }
+]

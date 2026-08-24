@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>上海时间地图 · 1855–2025</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --panel: rgba(20,22,28,.88); --accent: #e8b04b; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font-family: "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+  #map { position: absolute; inset: 0; background: #101216; }
+  /* 卷帘右半：只装 OSM 的同步副地图，盖在主地图之上、控件之下；pointer-events:none 不抢鼠标 */
+  #map2 { position: absolute; inset: 0; z-index: 500; background: #101216; pointer-events: none; display: none; }
+
+  .panel {
+    position: absolute; z-index: 1000; color: #ddd;
+    background: var(--panel); border-radius: 12px; padding: 12px 14px;
+    font-size: 12.5px; line-height: 1.6; backdrop-filter: blur(6px);
+    box-shadow: 0 6px 24px rgba(0,0,0,.5); user-select: none;
+  }
+
+  /* ---------- 左上信息卡 ---------- */
+  #about { top: 12px; left: 12px; max-width: 320px; }
+  #about h1 { margin: 0 0 6px; font-size: 17px; color: #fff; }
+  #about a { color: var(--accent); }
+  #about .legend-row { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .chip { background:#2d3242; border-radius:6px; padding:2px 8px; font-size:11px; cursor:pointer; }
+  .chip.on { background: var(--accent); color:#1a1a22; font-weight:700; }
+  #about .collapsible { display:none; margin-top:8px; border-top:1px solid #3d4356; padding-top:8px; color:#aaa; }
+  #about.open .collapsible { display:block; }
+
+  /* ---------- 右上图层面板 ---------- */
+  #layers { top: 12px; right: 12px; width: 250px; }
+  #layers h2 { margin: 0 0 8px; font-size: 13px; color: #fff; display:flex; justify-content:space-between; align-items:center; }
+  #layers .hint { color:#888; font-size:11px; margin: 6px 0 8px; }
+  .layer-row { display: grid; grid-template-columns: 16px 1fr 74px; gap: 8px; align-items: center;
+    padding: 4px 6px; border-radius: 8px; margin-bottom: 2px; }
+  .layer-row:hover { background: #2d3242; }
+  .layer-row.focus { outline: 1px solid var(--accent); }
+  .layer-row .nm { font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .layer-row input[type=checkbox] { accent-color: var(--accent); cursor: pointer; }
+  .layer-row input[type=range] { width: 100%; height: 3px; appearance:none; background:#4a5568; border-radius:2px; cursor:pointer; }
+  .layer-row input[type=range]::-webkit-slider-thumb { appearance:none; width:11px; height:11px; border-radius:50%; background:#cfd4e0; }
+  #layers .foot { margin-top:8px; font-size:11px; color:#888; }
+  #layers .foot button { margin-top:6px; width:100%; }
+
+  /* ---------- 底部时间控制条 ---------- */
+  #timeline {
+    position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+    width: min(860px, calc(100% - 28px));
+    background: var(--panel); color: #eee; border-radius: 14px;
+    padding: 10px 18px 12px; backdrop-filter: blur(6px);
+    box-shadow: 0 6px 24px rgba(0,0,0,.5); z-index: 1000; user-select: none;
+  }
+  #timeline .row { display: flex; align-items: center; gap: 12px; }
+  #era-label { font-size: 22px; font-weight: 700; min-width: 190px; letter-spacing: .5px; }
+  #era-label small { display: block; font-size: 11px; font-weight: 400; color: #999; margin-top: 2px; }
+  .slider-col { flex: 1; min-width: 0; }
+  #slider { width: 100%; appearance: none; height: 4px; border-radius: 2px;
+    background: #4a5568; outline: none; cursor: pointer; }
+  #slider::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--accent); border: 3px solid #1a1a22; box-shadow: 0 0 0 1px var(--accent); cursor: grab; }
+  /* 年份刻度与滑块中心对齐: 容器左右各让出半个滑块宽(11px), 刻度按百分比绝对定位 */
+  #ticks { position: relative; height: 15px; font-size: 11px; color: #888; margin: 6px 11px 0; }
+  #ticks span { position: absolute; top: 0; transform: translateX(-50%); cursor: pointer; }
+  button.ctl { background: #2d3242; color: #ddd; border: 1px solid #3d4356; border-radius: 8px;
+    padding: 6px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  button.ctl:hover { background: #3a4157; color: #fff; }
+  button.ctl.on { background: var(--accent); color: #1a1a22; border-color: var(--accent); font-weight: 700; }
+
+  /* ---------- 卷帘手柄 ---------- */
+  #swipe-handle {
+    position: absolute; top: 0; bottom: 90px; width: 6px; z-index: 900; cursor: ew-resize;
+    background: var(--accent); box-shadow: 0 0 10px rgba(0,0,0,.6); display: none;
+  }
+  #swipe-handle::after {
+    content: "⇄"; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    background: var(--accent); color: #1a1a22; font-weight: 900; border-radius: 50%;
+    width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,.6);
+  }
+
+  /* ---------- 放大镜 ---------- */
+  #lens-wrap { position: fixed; z-index: 1200; width: 200px; height: 200px; border-radius: 50%;
+    border: 3px solid var(--accent); box-shadow: 0 8px 30px rgba(0,0,0,.7), inset 0 0 18px rgba(0,0,0,.45);
+    overflow: hidden; display: none; pointer-events: none; background:#101216; }
+  #lens { position: absolute; inset: 0; }
+  #lens-tag { position: absolute; top: 8px; left: 0; right: 0; text-align: center; z-index: 1001;
+    font-size: 11px; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; font-weight:700; }
+
+  /* ---------- POI 弹窗 ---------- */
+  .leaflet-popup-content { font-size: 13px; line-height: 1.55; }
+  .poi-title { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+  .poi-era { color: #b8860b; font-weight: 700; }
+  .poi-timeline { margin-top: 6px; border-left: 2px solid var(--accent); padding-left: 10px; }
+  .poi-timeline .t { display:flex; gap:8px; margin:3px 0; }
+  .poi-timeline .yr { color: var(--accent); font-weight: 700; min-width: 44px; }
+  .poi-timeline .t.now .yr, .poi-timeline .t.now .nm { color: #fff; font-weight: 700; }
+  .poi-timeline .t.past { opacity: .55; }
+  .poi-src { margin-top: 6px; font-size: 11px; color: #999; }
+
+  .leaflet-container { background: #101216; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="map2"></div>
+<div id="swipe-handle"></div>
+<div id="lens-wrap"><div id="lens"></div><div id="lens-tag"></div></div>
+
+<div id="about" class="panel">
+  <h1>上海时间地图 <span style="font-weight:400;color:#999;font-size:12px">1855 → 2025</span></h1>
+  拖动底部时间轴「穿越」六个时代；右上<strong>图层面板</strong>可同时叠加多层、调各层透明度；
+  🔍 开启<strong>放大镜</strong>，鼠标处圆形区域放大两级细看路名。金色圆点是<strong>名称变迁 POI</strong>。
+  <div class="legend-row">
+    <span class="chip" id="chip-poi">POI</span>
+    <span class="chip" id="chip-info">数据来源 ▾</span>
+  </div>
+  <div class="collapsible" id="src-info">
+    历史地图：<a href="https://virtualshanghai.net" target="_blank">Virtual Shanghai</a> 项目
+    （配准版经 <a href="https://purl.stanford.edu/" target="_blank">Stanford Digital Repository</a> 发布，公有领域），
+    由本仓库脚本重投影并切片。2025 现状为 OpenStreetMap 瓦片。
+    POI 名称变迁为人工整理的示意数据（依据上海地方志通行说法）。
+  </div>
+</div>
+
+<div id="layers" class="panel">
+  <h2>图层 <span style="font-weight:400;color:#888;font-size:11px">叠加 / 筛选</span></h2>
+  <div class="hint">勾选即叠加显示；拖动条调各层透明度。点击时间轴 = 只看该层。</div>
+  <div id="layer-list"></div>
+  <div class="foot">
+    <button class="ctl" id="btn-solo">只看当前层</button>
+    <button class="ctl" id="btn-all-off">全部隐藏</button>
+  </div>
+</div>
+
+<div id="timeline">
+  <div class="row">
+    <div id="era-label"></div>
+    <div class="slider-col">
+      <input type="range" id="slider" min="0" step="1">
+      <div id="ticks"></div>
+    </div>
+    <button class="ctl" id="btn-play">▶ 穿越播放</button>
+    <button class="ctl" id="btn-compare">⇄ 卷帘对比</button>
+    <button class="ctl" id="btn-lens">🔍 放大镜</button>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+ * 上海时间地图 —— 瓦片金字塔版
+ * 图层模型: 每个时代一个瓦片层(或 ImageOverlay 回退), 独立 opacity;
+ * 时间轴=焦点层单选, 图层面板=自由叠加。
+ * ============================================================ */
+const MAPS_DIR = "maps/";
+const TILE_DIR = "maps/tiles/";
+const FADE_MS = 650;
+const BOUNDS = [[31.165, 121.42], [31.295, 121.525]];
+
+let ERAS = [];            // {year,file,title,title_short,layer,opacity,tiled}
+let currentEra = 0;       // 焦点层 index
+let compareMode = false, playing = false, playTimer = null;
+let lensOn = false, lensMap = null, lensLayers = {}, lensRaf = 0, lensOsm = null, lensPoint = null;
+let poiLayer = null, poiVisible = true;
+
+const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
+/* ---------------- 地图初始化 ---------------- */
+const map = L.map("map", {
+  center: [31.228, 121.475], zoom: 14, minZoom: 11, maxZoom: 19,
+});
+const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  { attribution: OSM_ATTR, maxZoom: 19 }).addTo(map);
+
+/* 瓦片容器淡入淡出 */
+function fadeContainer(layer, op) {
+  const c = layer.getContainer ? layer.getContainer() : layer.getElement();
+  if (c) { c.style.transition = `opacity ${FADE_MS}ms`; }
+  layer.setOpacity(op);
+}
+
+/* ---------------- 名称变迁 POI ---------------- */
+const POI_DATA = [
+  { pos: [31.2200, 121.4590], title: "霞飞路（今淮海中路）",
+    names: [[1855, "（西郊农田）", "此时尚未成路"], [1901, "西江路", "法租界越界筑路始建"],
+            [1906, "宝昌路 Avenue Paul Brunat", ""], [1915, "霞飞路 Avenue Joffre", "以法国元帅霞飞命名"],
+            [1943, "泰山路", "汪伪政府改名"], [1945, "林森中路", "国民政府以林森命名"],
+            [1950, "淮海中路", "纪念淮海战役，沿用至今"]] },
+  { pos: [31.2338, 121.4797], title: "爱多亚路（今延安东路）",
+    names: [[1855, "（洋泾浜）", "英法租界界河"], [1916, "爱多亚路 Avenue Edward VII", "填浜筑路"],
+            [1943, "大上海路", ""], [1945, "中正东路", ""], [1950, "延安东路", "沿用至今"]] },
+  { pos: [31.2245, 121.4262], title: "极司非而路（今万航渡路）",
+    names: [[1855, "（乡间小道）", ""], [1864, "极司非而路 Jessfield Road", "英租界越界筑路"],
+            [1943, "梵皇渡路", ""], [1964, "万航渡路", "沿用至今"]] },
+  { pos: [31.2072, 121.4441], title: "贝当路（今衡山路）",
+    names: [[1855, "（农田）", ""], [1922, "贝当路 Avenue Petain", "以法国元帅贝当命名"],
+            [1943, "衡山路", "沿用至今"]] },
+  { pos: [31.2136, 121.4657], title: "马思南路（今思南路）",
+    names: [[1855, "（农田）", ""], [1914, "马思南路 Route Massenet", "以法国作曲家命名"],
+            [1943, "思南路", "沿用至今"]] },
+  { pos: [31.2280, 121.4692], title: "跑马厅（今人民广场）",
+    names: [[1855, "（荒地）", ""], [1862, "跑马厅 Race Course", "第三跑马场"],
+            [1951, "人民广场 / 人民公园", "1951/52 年改建"]] },
+  { pos: [31.2443, 121.4900], title: "外白渡桥",
+    names: [[1856, "韦尔斯桥 Wells Bridge", "木桥，过桥收费"], [1876, "公园桥 Garden Bridge", "工部局改建，免费"],
+            [1907, "外白渡桥（钢桁架）", "现存钢结构桥，沿用至今"]] },
+  { pos: [31.2360, 121.4760], title: "大马路 / 花园弄（今南京东路）",
+    names: [[1855, "花园弄 Park Lane", "俗称大马路"], [1865, "南京路 Nanjing Road", "工部局正式定名"],
+            [1945, "南京东路", "与南京西路分段，沿用至今"]] },
+  { pos: [31.2730, 121.4670], title: "虹口公园（今鲁迅公园）",
+    names: [[1855, "（乡村）", ""], [1922, "虹口公园 Hongkew Park", ""],
+            [1956, "鲁迅公园", "鲁迅墓迁入，沿用至今"]] },
+  { pos: [31.2246, 121.4324], title: "圣约翰大学（今华东政法大学）",
+    names: [[1855, "（农田）", ""], [1894, "圣约翰大学 St. John's University", ""],
+            [1952, "华东政法学院（今华东政法大学）", "院系调整，沿用至今"]] },
+];
+
+function nameForYear(poi, year) {
+  let cur = poi.names[0];
+  for (const n of poi.names) if (n[0] <= year) cur = n;
+  return cur;
+}
+function focusYear() { return ERAS.length ? ERAS[currentEra].year : 2025; }
+function buildPoiLayer() {
+  if (poiLayer) { map.removeLayer(poiLayer); poiLayer = null; }
+  const year = focusYear();
+  poiLayer = L.layerGroup();
+  POI_DATA.forEach(p => {
+    const cur = nameForYear(p, year);
+    const mk = L.circleMarker(p.pos, { radius: 6, color: "#7a5b16", weight: 2, fillColor: "#e8b04b", fillOpacity: 1 });
+    const rows = p.names.map(n =>
+      `<div class="t ${n === cur ? "now" : (n[0] < cur[0] ? "past" : "future")}">
+        <span class="yr">${n[0]}</span><span class="nm">${n[1]}${n[2] ? ` <em style="color:#777;font-style:normal;font-size:11px">· ${n[2]}</em>` : ""}</span></div>`).join("");
+    mk.bindPopup(`<div class="poi-title">${p.title}</div>
+      本时代（${year}）称呼：<span class="poi-era">${cur[1]}</span>
+      <div class="poi-timeline">${rows}</div>
+      <div class="poi-src">名称变迁为示意数据，详见左上角说明</div>`, { maxWidth: 300 });
+    poiLayer.addLayer(mk);
+  });
+  if (poiVisible) poiLayer.addTo(map);
+}
+
+/* ---------------- 图层面板 ---------------- */
+function buildLayerPanel() {
+  const list = document.getElementById("layer-list");
+  list.innerHTML = "";
+  ERAS.forEach((e, i) => {
+    const row = document.createElement("div");
+    row.className = "layer-row" + (i === currentEra ? " focus" : "");
+    row.innerHTML = `
+      <input type="checkbox" ${e.opacity > 0 ? "checked" : ""} title="显示/隐藏">
+      <span class="nm" title="${e.title}">${e.title_short}</span>
+      <input type="range" min="0" max="100" value="${Math.round(e.opacity * 100)}" title="透明度">`;
+    const [cb, , op] = row.children;
+    cb.addEventListener("change", () => setLayerOpacity(i, cb.checked ? (e.opacity || 1) : 0));
+    op.addEventListener("input", () => setLayerOpacity(i, +op.value / 100, cb));
+    row.querySelector(".nm").addEventListener("click", () => setEra(i));
+    e._row = row; e._cb = cb; e._op = op;
+    list.appendChild(row);
+  });
+}
+function setLayerOpacity(i, op, cb) {
+  const e = ERAS[i];
+  e.opacity = op;
+  if (!e.layer) e.layer = makeLayer(e), e.layer.addTo(map);
+  fadeContainer(e.layer, op);
+  if (cb) cb.checked = op > 0;
+  else if (e._cb) e._cb.checked = op > 0;
+  if (e._op) e._op.value = Math.round(op * 100);
+}
+function makeLayer(e) {
+  if (e.isTile) return osm;
+  const z = 2100 - e.year;   // 越近代越靠上, 叠加顺序不随勾选次序变化
+  if (e.tiled) {
+    return L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.png`, {
+      bounds: L.latLngBounds(BOUNDS), maxNativeZoom: 16, maxZoom: 19,
+      attribution: e.attribution, opacity: 0, zIndex: z,
+    });
+  }
+  return L.imageOverlay(MAPS_DIR + e.file, BOUNDS, { attribution: e.attribution, opacity: 0 });
+}
+
+/* ---------------- 时代切换（焦点层 + 单选淡入淡出）---------------- */
+function setEra(i, instant) {
+  i = Math.max(0, Math.min(ERAS.length - 1, i));
+  currentEra = i;
+  if (compareMode && ERAS[i].isTile) toggleCompare();   // 焦点切到 2025: 卷帘失去比较对象, 自动关闭
+  document.getElementById("slider").value = i;
+  ERAS.forEach((e, j) => {
+    if (e.isTile) return;   // OSM 底图不参与单选切换, 供半透明叠加透出
+    setLayerOpacity(j, j === i ? 1 : 0);
+  });
+  const e = ERAS[i];
+  document.getElementById("era-label").innerHTML =
+    `${e.title_short}<small>${e.isTile ? "OSM 现状底图" : e.title}</small>`;
+  document.querySelectorAll("#ticks span").forEach(el =>
+    el.style.color = +el.dataset.i === i ? "#e8b04b" : "#888");
+  document.querySelectorAll(".layer-row").forEach((r, j) =>
+    r.classList.toggle("focus", j === i));
+  buildPoiLayer();
+  syncLensLayer();
+  updateHash();
+}
+
+/* ---------------- 卷帘对比：历史层(左) vs 2025(右) ----------------
+   主地图 #map 裁掉右半；其上叠一个只装 OSM 的副地图 #map2 裁掉左半，两者视图实时同步。
+   不能把 clip-path 直接加在瓦片层的 .leaflet-layer 容器上：那是 0×0 的盒子
+   (瓦片全部绝对定位)，百分比 inset 参照空盒会把整层裁没，表现为全黑。
+   #map / #map2 是真实视口尺寸的盒子，百分比裁剪才有意义。 */
+const handle = document.getElementById("swipe-handle");
+const mapEl = document.getElementById("map");
+let swipePct = 50, dragging = false;
+let map2 = null;
+
+// Leaflet 的 move 事件在拖动/缩放中本来每帧只发一次，直接同步即可；
+// 不套 requestAnimationFrame —— 后台标签页里 rAF 会被暂停，导致右半屏视图冻住
+function sync2View() {
+  if (!compareMode || !map2) return;
+  map2.setView(map.getCenter(), map.getZoom(), { animate: false });
+}
+function applySwipe() {
+  if (compareMode && !map2) {
+    const d = document.getElementById("map2");
+    d.style.display = "block";
+    map2 = L.map(d, { zoomControl: false, attributionControl: false, dragging: false,
+      scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false,
+      center: map.getCenter(), zoom: map.getZoom() });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map2);
+  }
+  mapEl.style.clipPath = compareMode ? `inset(0 ${100 - swipePct}% 0 0)` : "";   // 左半：历史地图
+  if (map2) {
+    const d = map2.getContainer();
+    d.style.clipPath = compareMode ? `inset(0 0 0 ${swipePct}%)` : "";            // 右半：2025 现状
+    d.style.display = compareMode ? "block" : "none";
+    if (compareMode) { map2.invalidateSize(); sync2View(); }
+  }
+  handle.style.display = compareMode ? "block" : "none";
+  handle.style.left = (swipePct / 100 * window.innerWidth - 3) + "px";
+  document.getElementById("btn-compare").classList.toggle("on", compareMode);
+}
+function toggleCompare() {
+  compareMode = !compareMode;
+  if (compareMode && ERAS[currentEra].isTile) setEra(currentEra - 1, true);   // 焦点在 2025: 退回最近历史年代
+  applySwipe();
+}
+handle.addEventListener("pointerdown", e => {
+  dragging = true;
+  try { handle.setPointerCapture(e.pointerId); } catch (_) {}   // 合成/已释放的指针会抛 NotFoundError, 忽略
+});
+handle.addEventListener("pointermove", e => {
+  if (!dragging) return;
+  swipePct = Math.max(2, Math.min(98, e.clientX / window.innerWidth * 100));
+  applySwipe();
+});
+handle.addEventListener("pointerup", () => dragging = false);
+map.on("move zoomend", sync2View);   // 平移/缩放时右半副地图跟随
+window.addEventListener("resize", applySwipe);   // 手柄按百分比定位, 窗口尺寸变化后重算
+
+/* ---------------- 放大镜 ---------------- */
+const lensWrap = document.getElementById("lens-wrap");
+function updateLensTag() {
+  const d = Math.min(map.getZoom() + 2, 19) - map.getZoom();
+  document.getElementById("lens-tag").textContent = `🔍 ${focusYear()} · +${d}级`;
+}
+function syncLensLayer() {
+  if (!lensMap) return;
+  const isOsm = ERAS[currentEra]?.isTile;
+  Object.entries(lensLayers).forEach(([y, l]) => l.setOpacity(!isOsm && +y === focusYear() ? 1 : 0));
+  if (lensOsm) lensOsm.setOpacity(isOsm ? 1 : 0);
+  updateLensTag();
+}
+function toggleLens() {
+  lensOn = !lensOn;
+  document.getElementById("btn-lens").classList.toggle("on", lensOn);
+  if (lensOn) {
+    if (!lensMap) {
+      lensMap = L.map("lens", { zoomControl: false, attributionControl: false, dragging: false,
+        scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false,
+        minZoom: 11, maxZoom: 19, center: map.getCenter(), zoom: Math.min(map.getZoom() + 2, 19) });
+      lensOsm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        { maxZoom: 19, opacity: 0 }).addTo(lensMap);   // 2025 焦点时镜头里也有内容
+      ERAS.forEach(e => {
+        if (e.isTile || !e.tiled) return;
+        lensLayers[e.year] = L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.png`,
+          { bounds: L.latLngBounds(BOUNDS), maxNativeZoom: 16, maxZoom: 19, opacity: 0 }).addTo(lensMap);
+      });
+    }
+    lensWrap.style.display = "block";
+    syncLensLayer();
+    syncLensView();
+  } else {
+    lensWrap.style.display = "none";
+  }
+}
+function syncLensView() {
+  if (!lensOn || !lensMap || lensRaf) return;
+  lensRaf = requestAnimationFrame(() => {
+    lensRaf = 0;
+    const ll = lensPoint ? map.containerPointToLatLng(lensPoint) : map.getCenter();
+    lensMap.setView(ll, Math.min(map.getZoom() + 2, 19), { animate: false });
+    updateLensTag();
+  });
+}
+map.on("mousemove", e => {
+  if (!lensOn || !lensMap) return;
+  lensPoint = e.containerPoint;
+  lensWrap.style.left = (e.originalEvent.clientX - 100) + "px";
+  lensWrap.style.top = (e.originalEvent.clientY - 100) + "px";
+  syncLensView();
+});
+map.on("move zoomend", syncLensView);   // 平移/缩放后镜头同步刷新, 不必等鼠标再动
+
+/* ---------------- 播放 ---------------- */
+function togglePlay() {
+  playing = !playing;
+  const b = document.getElementById("btn-play");
+  b.textContent = playing ? "⏸ 暂停" : "▶ 穿越播放";
+  b.classList.toggle("on", playing);
+  if (playing) {
+    if (currentEra >= ERAS.length - 1) setEra(0, true);
+    playTimer = setInterval(() => {
+      if (currentEra >= ERAS.length - 1) { togglePlay(); return; }
+      setEra(currentEra + 1);
+    }, 2600);
+  } else clearInterval(playTimer);
+}
+
+/* ---------------- URL hash 状态 ---------------- */
+function updateHash() {
+  const c = map.getCenter();
+  const h = `#y=${focusYear()}&z=${map.getZoom()}&c=${c.lat.toFixed(4)},${c.lng.toFixed(4)}`;
+  history.replaceState(null, "", h);
+}
+map.on("moveend zoomend", updateHash);
+function applyHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has("y") && !p.has("z")) return;
+  const y = +p.get("y"), i = ERAS.findIndex(e => e.year === y);
+  if (p.has("c")) { const [lat, lng] = p.get("c").split(",").map(Number); if (lat) map.setView([lat, lng], +p.get("z") || 14); }
+  else if (p.has("z")) map.setZoom(+p.get("z"));
+  if (i >= 0) { setEra(i, true); return true; }
+  return false;
+}
+
+/* ---------------- 启动 ---------------- */
+Promise.all([
+  fetch(MAPS_DIR + "meta.json").then(r => r.json()),
+  fetch(MAPS_DIR + "tiles.json").then(r => r.ok ? r.json() : {}).catch(() => ({})),
+]).then(([meta, tiles]) => {
+  ERAS = meta.map(m => ({
+    year: m.year, file: m.file, title: m.title, title_short: m.title_short,
+    attribution: m.attribution, opacity: 0, layer: null,
+    tiled: !!tiles[String(m.year)],
+  })).concat([{
+    year: 2025, file: null, title: "OpenStreetMap 现状", title_short: "2025 · OSM 现状",
+    attribution: OSM_ATTR, opacity: 1, layer: null, isTile: true, tiled: false,
+  }]);
+  ERAS.sort((a, b) => a.year - b.year);
+
+  const slider = document.getElementById("slider");
+  slider.max = ERAS.length - 1;
+  document.getElementById("ticks").innerHTML =
+    ERAS.map((e, i) => `<span data-i="${i}" style="left:${(i * 100 / (ERAS.length - 1)).toFixed(2)}%">${e.year}</span>`).join("");
+  document.querySelectorAll("#ticks span").forEach(el =>
+    el.addEventListener("click", () => setEra(+el.dataset.i)));
+
+  buildLayerPanel();
+  if (!applyHash()) setEra(ERAS.length - 1, true);
+  else buildPoiLayer();
+}).catch(e => {
+  document.getElementById("era-label").innerHTML = "meta.json 加载失败<br><small>请先运行 scripts/fetch_maps.py</small>";
+});
+
+/* ---------------- 控件 ---------------- */
+document.getElementById("slider").addEventListener("input", e => setEra(+e.target.value));
+document.getElementById("btn-play").addEventListener("click", togglePlay);
+document.getElementById("btn-compare").addEventListener("click", toggleCompare);
+document.getElementById("btn-lens").addEventListener("click", toggleLens);
+document.getElementById("btn-solo").addEventListener("click", () => setEra(currentEra));
+document.getElementById("btn-all-off").addEventListener("click", () =>
+  ERAS.forEach((e, j) => { if (e.isTile) return; setLayerOpacity(j, 0); }));
+document.getElementById("chip-poi").addEventListener("click", function () {
+  poiVisible = !poiVisible;
+  this.classList.toggle("on", !poiVisible);
+  if (poiVisible) poiLayer?.addTo(map); else if (poiLayer) map.removeLayer(poiLayer);
+});
+document.getElementById("chip-info").addEventListener("click", () =>
+  document.getElementById("about").classList.toggle("open"));
+document.getElementById("chip-poi").classList.add("on");
+
+/* 键盘: ←→ 切时代, Esc 关放大镜/卷帘; Esc 不受输入框焦点影响(点了复选框/滑杆也能退出) */
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { if (lensOn) toggleLens(); if (compareMode) toggleCompare(); return; }
+  if (e.target.tagName === "INPUT") return;
+  if (e.key === "ArrowRight") setEra(currentEra + 1);
+  else if (e.key === "ArrowLeft") setEra(currentEra - 1);
+});
+</script>
+</body>
+</html>

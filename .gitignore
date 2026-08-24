@@ -1,0 +1,8 @@
+# 大体积地图产物不入库：可用 scripts/ 管线从原始数据重建
+# (fetch_maps.py 拉取 GeoTIFF → make_tiles.py 切片)
+maps/*
+!maps/meta.json
+!maps/tiles.json
+
+.DS_Store
+*.log
