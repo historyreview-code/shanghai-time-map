@@ -115,6 +115,21 @@
   #tour-card .tour-foot #tour-exit { margin-left: auto; }
 
   .leaflet-container { background: #101216; }
+
+  /* ---------- 响应式: 窄屏 / 触屏 ---------- */
+  @media (max-width: 860px) {
+    #about { max-width: 200px; font-size: 11px; }
+    #about h1 { font-size: 14px; }
+    #layers { width: 172px; font-size: 11px; }
+    #tour-card { width: calc(100vw - 24px); left: 12px; bottom: 96px; }
+    #era-label { min-width: 120px; font-size: 16px; }
+    #timeline { padding: 8px 10px 10px; }
+    #timeline .row { flex-wrap: wrap; row-gap: 6px; }
+  }
+  @media (pointer: coarse) {
+    #btn-lens { display: none; }   /* 放大镜依赖鼠标悬停, 触屏隐藏 */
+  }
+
 </style>
 </head>
 <body>
@@ -136,7 +151,8 @@
 
 <div id="about" class="panel">
   <h1>上海时间地图 <span style="font-weight:400;color:#999;font-size:12px">1855 → 2025</span></h1>
-  拖动底部时间轴「穿越」六个时代；右上<strong>图层面板</strong>可同时叠加多层、调各层透明度；
+  拖动底部时间轴「穿越」六个时代；点「🎬 时间之旅」一键自动巡游全程；
+  右上<strong>图层面板</strong>可同时叠加多层、调各层透明度；
   🔍 开启<strong>放大镜</strong>，鼠标处圆形区域放大两级细看路名。金色圆点是<strong>名称变迁 POI</strong>。
   <div class="legend-row">
     <span class="chip" id="chip-poi">POI</span>
@@ -196,6 +212,9 @@ const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenS
 /* ---------------- 地图初始化 ---------------- */
 const map = L.map("map", {
   center: [31.228, 121.475], zoom: 14, minZoom: 11, maxZoom: 19,
+  zoomSnap: 0.5, zoomDelta: 0.5,    // 半级步进, 缩放过渡更细腻
+  wheelPxPerZoomLevel: 120,         // 默认60 → 滚一倍距离才变一级, 降低滚轮灵敏度
+  wheelDebounceTime: 80,            // 稍长去抖, 触控板惯性滚动不连跳
 });
 const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   { attribution: OSM_ATTR, maxZoom: 19 }).addTo(map);
@@ -241,6 +260,42 @@ const POI_DATA = [
   { pos: [31.2246, 121.4324], title: "圣约翰大学（今华东政法大学）",
     names: [[1855, "（农田）", ""], [1894, "圣约翰大学 St. John's University", ""],
             [1952, "华东政法学院（今华东政法大学）", "院系调整，沿用至今"]] },
+  { pos: [31.2395, 121.4903], title: "外滩（今中山东一路）",
+    names: [[1855, "（滩地纤道）", "黄浦江边芦滩"], [1863, "外滩 The Bund", "英租界江滩大道"],
+            [1945, "中山东一路", "「外滩」之名沿用至今"]] },
+  { pos: [31.2280, 121.4905], title: "十六铺",
+    names: [[1855, "十六铺（码头区）", "县城外最大码头群"], [1862, "金利源码头", "旗昌/招商局航运枢纽"],
+            [1982, "十六铺客运站", "江浙水路客运门户"], [2012, "十六铺水岸", "世博后改建为旅游码头"]] },
+  { pos: [31.2243, 121.4462], title: "静安寺（静安寺路源头）",
+    names: [[1855, "静安寺（古刹）", "相传始建于三国"], [1861, "静安寺路 Bubbling Well Rd", "英租界越界筑路"],
+            [1945, "南京西路", "沿用至今"]] },
+  { pos: [31.1957, 121.4385], title: "徐家汇",
+    names: [[1855, "徐家汇（天主堂）", "1847年耶稣会设堂"], [1914, "徐家汇", "法租界西端，观象台/藏书楼所在"],
+            [1992, "徐家汇商圈", "港汇、东方商厦陆续建成"]] },
+  { pos: [31.2003, 121.4333], title: "南洋公学（今上海交通大学）",
+    names: [[1855, "（乡村）", ""], [1896, "南洋公学", "盛宣怀创办"],
+            [1921, "交通大学", "沿用至今"]] },
+  { pos: [31.2098, 121.4940], title: "江南制造局（原址）",
+    names: [[1855, "（江边滩地）", ""], [1865, "江南制造总局", "洋务运动最大军工"],
+            [2010, "世博园区", "江南造船厂迁长兴岛后原址改建"]] },
+  { pos: [31.2320, 121.4790], title: "大世界",
+    names: [[1855, "（空地）", ""], [1917, "大世界 The Great World", "远东第一游乐场，哈哈镜闻名"],
+            [2017, "上海大世界", "百年后重开，非遗展演中心"]] },
+  { pos: [31.2237, 121.4378], title: "百乐门",
+    names: [[1855, "（沪西农田）", ""], [1933, "百乐门 Paramount", "「远东第一乐府」舞厅"],
+            [2017, "百乐门（复业）", "修缮后重开"]] },
+  { pos: [31.2511, 121.4925], title: "提篮桥（犹太难民居住区）",
+    names: [[1855, "（乡村）", ""], [1938, "无国籍难民限定居住区", "约两万犹太难民避居虹口"],
+            [2007, "犹太难民纪念馆", "摩西会堂原址扩建"]] },
+  { pos: [31.2488, 121.4757], title: "四行仓库",
+    names: [[1855, "（苏州河滩地）", ""], [1931, "四行仓库", "北四行联合堆栈"],
+            [1937, "四行仓库保卫战", "「八百壮士」孤军血战"], [2015, "抗战纪念馆", "西墙弹孔保留"]] },
+  { pos: [31.1740, 121.4438], title: "龙华（古寺塔）",
+    names: [[1855, "龙华镇·古塔", "塔相传建于北宋"], [1959, "龙华寺（修复开放）", ""],
+            [2020, "龙华会", "古寺旁商业文化街区"]] },
+  { pos: [31.2948, 121.5110], title: "江湾新市中心（大上海计划）",
+    names: [[1855, "（江湾乡野）", ""], [1929, "大上海计划市中心", "市政府新厦一带（今体育学院）"],
+            [1990, "五角场商圈", "江湾五角场兴起"]] },
 ];
 
 function nameForYear(poi, year) {
@@ -262,7 +317,8 @@ function buildPoiLayer() {
     mk.bindPopup(`<div class="poi-title">${p.title}</div>
       本时代（${year}）称呼：<span class="poi-era">${cur[1]}</span>
       <div class="poi-timeline">${rows}</div>
-      <div class="poi-src">名称变迁为示意数据，详见左上角说明</div>`, { maxWidth: 300 });
+      <div class="poi-src">名称变迁为示意数据，详见左上角说明</div>`,
+      { maxWidth: 300, maxHeight: 220, autoPanPadding: [24, 24] });
     poiLayer.addLayer(mk);
   });
   if (poiVisible) poiLayer.addTo(map);
@@ -300,7 +356,7 @@ function makeLayer(e) {
   if (e.isTile) return osm;
   const z = 2100 - e.year;   // 越近代越靠上, 叠加顺序不随勾选次序变化
   if (e.tiled) {
-    return L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.png`, {
+    return L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.webp`, {
       bounds: L.latLngBounds(BOUNDS), maxNativeZoom: 16, maxZoom: 19,
       attribution: e.attribution, opacity: 0, zIndex: z,
     });
@@ -409,7 +465,7 @@ function toggleLens() {
         { maxZoom: 19, opacity: 0 }).addTo(lensMap);   // 2025 焦点时镜头里也有内容
       ERAS.forEach(e => {
         if (e.isTile || !e.tiled) return;
-        lensLayers[e.year] = L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.png`,
+        lensLayers[e.year] = L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.webp`,
           { bounds: L.latLngBounds(BOUNDS), maxNativeZoom: 16, maxZoom: 19, opacity: 0 }).addTo(lensMap);
       });
     }
@@ -578,6 +634,9 @@ Promise.all([
   buildLayerPanel();
   if (!applyHash()) setEra(ERAS.length - 1, true);
   else buildPoiLayer();
+  // 分享链接一键开导览: #y=1855&tour=1
+  if (new URLSearchParams(location.hash.slice(1)).get("tour") === "1")
+    setTimeout(enterTour, 600);
 }).catch(e => {
   document.getElementById("era-label").innerHTML = "meta.json 加载失败<br><small>请先运行 scripts/fetch_maps.py</small>";
 });
