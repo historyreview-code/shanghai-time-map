@@ -4,6 +4,9 @@
 现状统一到同一坐标范围（Web Mercator），用单页应用实现**时间滑杆淡入淡出、卷帘对比、
 名称变迁 POI** 三种穿越体验。
 
+**线上版：<https://historyreview-code.github.io/shanghai-time-map/>**（GitHub Pages，
+导览直达：加 `#tour=1`）
+
 ![六个时代的上海市区（1855–1973 为本项目重投影成果，2025 为 OSM 现状）](docs/eras.jpg)
 
 ## 快速开始
@@ -104,3 +107,10 @@ python3 scripts/png2webp.py --clean    # 转 WebP 并删 PNG 瓦片
   矢量化解译道路网做真正的跨时代 conflation 属更远路线。
 - 部署提示：静态服务器若不发缓存头，页面已对 meta/tiles.json 用 `no-cache`
   重验证规避滞后；瓦片建议配置长期缓存 + 内容变更时改目录名。
+
+## 部署（GitHub Pages）
+
+仓库 `historyreview-code/shanghai-time-map`，Pages 从 `main` 分支根目录发布，
+`git push origin main` 后 1-2 分钟自动更新。部署内容 = 仓库本身：
+瓦片（`maps/tiles/**.webp`，约 28M）已入库，大体积原图（~225M）不入库、
+由 `scripts/fetch_maps.py` 重建。
