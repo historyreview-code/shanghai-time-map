@@ -116,6 +116,26 @@
 
   .leaflet-container { background: #101216; }
 
+  /* ---------------- 历史区域批注（手写示意） ---------------- */
+  @font-face {
+    font-family: "LongCang";
+    src: url("assets/longcang-subset.woff2") format("woff2"),
+         url("assets/longcang-subset.ttf") format("truetype");
+    font-display: swap;
+  }
+  .anno-label {
+    font-family: "LongCang", "Kaiti SC", "STKaiti", "KaiTi", serif;
+    display: inline-block; transform: translate(-50%, -50%);
+    color: #f5e9cd; font-size: 17px; letter-spacing: 2px; white-space: nowrap;
+    text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.75);
+    transition: opacity .65s; pointer-events: none;
+  }
+  .anno-label.small { font-size: 13px; letter-spacing: 1px; }
+  .anno-label.ghost { font-size: 11px; color: #c5ba95; letter-spacing: 1px; }
+  .anno-elem { transition: opacity .65s; }
+  .anno-row { display: flex; align-items: center; gap: 8px; padding: 5px 2px; cursor: pointer; color: #ddd; }
+  .anno-row:hover .nm { color: #fff; }
+
   /* ---------- 响应式: 窄屏 / 触屏 ---------- */
   @media (max-width: 860px) {
     #about { max-width: 200px; font-size: 11px; }
@@ -151,7 +171,7 @@
 
 <div id="about" class="panel">
   <h1>上海时间地图 <span style="font-weight:400;color:#999;font-size:12px">1855 → 2025</span></h1>
-  拖动底部时间轴「穿越」六个时代；点「🎬 时间之旅」一键自动巡游全程；
+  拖动底部时间轴「穿越」六个时代；点「🎬 时间之旅」一键自动巡游全程；✏️ 虚线批注为县城 / 租界示意范围（可点看说明，图层面板可关闭）；
   右上<strong>图层面板</strong>可同时叠加多层、调各层透明度；
   🔍 开启<strong>放大镜</strong>，鼠标处圆形区域放大两级细看路名。金色圆点是<strong>名称变迁 POI</strong>。
   <div class="legend-row">
@@ -324,10 +344,126 @@ function buildPoiLayer() {
   if (poiVisible) poiLayer.addTo(map);
 }
 
+/* ---------------- 历史区域批注（县城 / 租界，示意范围） ----------------
+   坐标来源：县城环 = 今人民路+中华路环线（城墙 1912-14 拆除后筑路，OSM 提取抽稀）；
+   租界界线以 洋泾浜(今延安东路)/泥城浜(今西藏中路)/苏州河/黄浦江/长浜(今延安中路)/
+   肇嘉浜(今肇嘉浜路-徐家汇路) 等界河界路锚定，为示意性标注，精确边界见史料。 */
+const WALL_RING = [
+[31.22703,121.47943],[31.22248,121.48044],[31.21865,121.48234],[31.21716,121.48367],
+[31.21659,121.48449],[31.21638,121.48538],[31.21744,121.48884],[31.21747,121.49104],
+[31.21767,121.49225],[31.21851,121.49307],[31.22005,121.49314],[31.22158,121.49296],
+[31.22377,121.49329],[31.22488,121.49318],[31.22601,121.49250],[31.22697,121.49150],
+[31.22915,121.49089],[31.22962,121.49019],[31.23075,121.48965],[31.23101,121.48903],
+[31.23155,121.48510],[31.23125,121.48377],[31.22961,121.48096],[31.22768,121.47948]];
+const BRITISH_RING = [
+[31.24330,121.46810],[31.24336,121.47049],[31.24393,121.47847],[31.24518,121.47982],
+[31.24628,121.48275],[31.24610,121.48370],[31.24482,121.48741],[31.24420,121.49050],
+[31.24151,121.48864],[31.24032,121.48853],[31.23899,121.48870],[31.23568,121.49045],
+[31.23466,121.49134],[31.23275,121.47880],[31.23250,121.47430],[31.24057,121.46852]];
+const IS_S_RING = [
+[31.23466,121.49134],[31.23275,121.47880],[31.23000,121.46900],[31.22700,121.46050],
+[31.22400,121.44800],[31.22380,121.44620],[31.25265,121.44620],[31.24880,121.44524],
+[31.24401,121.44717],[31.24295,121.44880],[31.24028,121.45151],[31.23992,121.45256],
+[31.24090,121.45500],[31.24267,121.45660],[31.24337,121.45901],[31.24310,121.46049],
+[31.24134,121.46392],[31.24115,121.46564],[31.24306,121.46923],[31.24393,121.47847],
+[31.24518,121.47982],[31.24628,121.48275],[31.24610,121.48370],[31.24482,121.48741],
+[31.24420,121.49050],[31.24151,121.48864],[31.24032,121.48853],[31.23899,121.48870],
+[31.23568,121.49045]];
+const IS_N_RING = [
+[31.24420,121.49050],[31.24600,121.48700],[31.24550,121.48300],[31.24400,121.47650],
+[31.24300,121.47000],[31.24480,121.46800],[31.26500,121.46850],[31.26300,121.50000],
+[31.25700,121.51200],[31.24940,121.50889],[31.24720,121.49706]];
+const FR49_RING = [
+[31.23430,121.49140],[31.23275,121.47880],[31.23200,121.47850],[31.23230,121.48700],
+[31.23180,121.49300],[31.23350,121.49300]];
+const FR14_RING = [
+[31.23430,121.49140],[31.23275,121.47880],[31.23000,121.46900],[31.22700,121.46050],
+[31.22400,121.44800],[31.22300,121.44400],[31.21200,121.43650],[31.19520,121.43390],
+[31.20100,121.44480],[31.20440,121.45530],[31.20700,121.46300],[31.21050,121.47150],
+[31.21340,121.47750],[31.21752,121.50590],[31.22380,121.50325],[31.22707,121.50088],
+[31.23048,121.49715]];
+const ANNO = [
+  { id: "city", title: "上海县城", label: "上海县城",
+    note: "1553 年为御倭筑城，城内即「老城厢」。1912–1914 年城墙拆除，墙基改建为今日的人民路 + 中华路环线。",
+    years: [1553, 1914], ring: WALL_RING, color: "#e8b04b", labelPos: [31.2238, 121.4862] },
+  { id: "city-ghost", ghost: true, title: "县城墙遗址", label: "县城墙遗址",
+    note: "城墙已于 1912–1914 年拆除，环线即人民路 · 中华路。",
+    years: [1915, 9999], ring: WALL_RING, color: "#b8ad8a", labelPos: [31.2238, 121.4862], smallLabel: true },
+  { id: "british", title: "英租界", label: "英租界",
+    note: "1845 年设；1848 年西扩至泥城浜（今西藏中路）；1863 年与虹口美租界合并为公共租界。",
+    years: [1845, 1899], ring: BRITISH_RING, color: "#d07a5a", labelPos: [31.2385, 121.4810] },
+  { id: "hongkou", labelOnly: true, title: "虹口 · 美租界", label: "虹口 · 美租界",
+    note: "1848 年美侨居留地，1863 年并入公共租界。",
+    years: [1848, 1863], color: "#d07a5a", labelPos: [31.2505, 121.4810], smallLabel: true },
+  { id: "is-s", title: "公共租界（苏州河以南）", label: "公共租界",
+    note: "1899 年大扩界：西抵静安寺、南沿长浜（今延安中路一线），1943 年交还中国。",
+    years: [1899, 1943], ring: IS_S_RING, color: "#d07a5a", labelPos: [31.2415, 121.4640] },
+  { id: "is-n", title: "公共租界（虹口 · 杨树浦）", label: "公共租界 · 虹口",
+    note: "1899 年扩入虹口与杨树浦一带，1943 年交还中国。",
+    years: [1899, 1943], ring: IS_N_RING, color: "#d07a5a", labelPos: [31.2555, 121.4870], smallLabel: true },
+  { id: "fr49", title: "法租界（1849）", label: "法租界",
+    note: "1849 年设于洋泾浜与县城城壕之间的狭长地带，西至今重庆南路一线。",
+    years: [1849, 1913], ring: FR49_RING, color: "#5b87c5", labelPos: [31.2334, 121.4855], smallLabel: true },
+  { id: "fr14", title: "法租界（1914 扩界）", label: "法租界",
+    note: "1914 年大幅西扩至徐家汇，南以肇嘉浜（今肇嘉浜路—徐家汇路）为界，1943 年交还中国。",
+    years: [1914, 1943], ring: FR14_RING, color: "#5b87c5", labelPos: [31.2155, 121.4560] },
+];
+let annoGroup = null, annoVisible = true;
+
+function annoStyle(a) {
+  if (a.ghost) return { color: a.color, weight: 1.5, dashArray: "3 7", fill: false, opacity: .75 };
+  return { color: a.color, weight: 2.5, dashArray: "8 6", fillColor: a.color, fillOpacity: .10, opacity: .95 };
+}
+function buildAnnoLayer() {
+  annoGroup = L.layerGroup().addTo(map);
+  ANNO.forEach(a => {
+    if (a.ring) {
+      a._pg = L.polygon(a.ring, annoStyle(a));
+      a._pg.bindPopup(`<div class="poi-title">${a.title}</div>${a.note}
+        <div class="poi-src">边界为示意性标注</div>`,
+        { maxWidth: 280, autoPanPadding: [24, 24] });
+      annoGroup.addLayer(a._pg);
+    }
+    if (a.label) {
+      a._lb = L.marker(a.labelPos, { interactive: false, keyboard: false,
+        icon: L.divIcon({ className: "", iconSize: null,
+          html: `<span class="anno-label${a.smallLabel ? " small" : ""}${a.ghost ? " ghost" : ""}">${a.label}</span>` }) });
+      annoGroup.addLayer(a._lb);
+    }
+  });
+  ANNO.forEach(a => {   // 渲染后收集 DOM 以做透明度过渡
+    if (a._pg) { const el = a._pg.getElement(); if (el) el.classList.add("anno-elem"); }
+    if (a._lb) { const el = a._lb.getElement(); if (el) el.style.transition = "opacity .65s"; }
+  });
+}
+function updateAnno(year) {
+  if (!annoGroup) return;
+  ANNO.forEach(a => {
+    const on = annoVisible && a.years[0] <= year && year <= a.years[1];
+    if (a._pg) {
+      const el = a._pg.getElement();
+      if (el) { el.style.opacity = on ? "" : 0; el.style.pointerEvents = on ? "" : "none"; }
+    }
+    if (a._lb) {
+      const el = a._lb.getElement();
+      if (el) { el.style.opacity = on ? "" : 0; }
+    }
+  });
+}
+
 /* ---------------- 图层面板 ---------------- */
 function buildLayerPanel() {
   const list = document.getElementById("layer-list");
   list.innerHTML = "";
+  const ar = document.createElement("div");
+  ar.className = "anno-row";
+  ar.innerHTML = `<input type="checkbox" ${annoVisible ? "checked" : ""} title="显示/隐藏历史批注">
+    <span class="nm">✏️ 历史区域批注</span>`;
+  ar.querySelector("input").addEventListener("change", ev => {
+    annoVisible = ev.target.checked;
+    updateAnno(focusYear());
+  });
+  list.appendChild(ar);
   ERAS.forEach((e, i) => {
     const row = document.createElement("div");
     row.className = "layer-row" + (i === currentEra ? " focus" : "");
@@ -382,6 +518,7 @@ function setEra(i, instant) {
   document.querySelectorAll(".layer-row").forEach((r, j) =>
     r.classList.toggle("focus", j === i));
   buildPoiLayer();
+  updateAnno(ERAS[i].year);
   syncLensLayer();
   updateHash();
 }
@@ -633,6 +770,7 @@ Promise.all([
     el.addEventListener("click", () => setEra(+el.dataset.i)));
 
   buildLayerPanel();
+  buildAnnoLayer();
   if (!applyHash()) setEra(ERAS.length - 1, true);
   else buildPoiLayer();
   // 分享链接一键开导览: #y=1855&tour=1
