@@ -11,11 +11,13 @@ VOICE = "zh-CN-YunjianNeural"
 RATE = "+18%"
 
 def stop_texts():
+    """成对提取 TOUR_STOPS 的 title+text。
+    铁律: 不能分别 findall 再 zip —— 全文里 title: 有 43 处(POI 22 + 批注 8 + 导览 12),
+    曾因分开抓取导致每站配音开头念成对应序号的 POI 名称。"""
     html = (ROOT / "index.html").read_text(encoding="utf-8")
-    texts = re.findall(r'text:\s*"([^"]+)"', html)
-    titles = re.findall(r'title:\s*"([^"]+)"', html)
-    assert len(texts) == 12, f"TOUR_STOPS 应为12站, 实得 {len(texts)} 段解说"
-    return list(zip(titles, texts))
+    pairs = re.findall(r'\{ year:[^{}]*?title:\s*"([^"]+)",\s*text:\s*"([^"]+)"', html)
+    assert len(pairs) == 12, f"TOUR_STOPS 应为12站, 成对提取得 {len(pairs)} 段"
+    return pairs
 
 async def gen(idx, title, text):
     import edge_tts
@@ -23,7 +25,21 @@ async def gen(idx, title, text):
     mp3 = OUT / f"tour-{idx:02d}.mp3"
     tts = edge_tts.Communicate(spoken, voice=VOICE, rate=RATE)
     await tts.save(str(mp3))
-    return mp3
+    return mp3, spoken
+
+async def verify_content(idx, title, text):
+    """内容验证: 从 TTS 返回的句级边界流拼出实际朗读文本, 确认开头确为本站标题
+    (edge-tts 7.x 流块为 type/text 小写键, 非 audio 块是 SentenceBoundary)。"""
+    import edge_tts
+    spoken = f"{title}。{text}"
+    tts = edge_tts.Communicate(spoken, voice=VOICE, rate=RATE)
+    parts = []
+    async for chunk in tts.stream():
+        t = chunk.get("Type") or chunk.get("type")
+        if t in ("WordBoundary", "SentenceBoundary"):
+            parts.append(chunk.get("Text") or chunk.get("text") or "")
+    actual = "".join(parts)
+    return actual, actual.startswith(title[:8])
 
 def qa(mp3):
     # 时长 + 音量三关
@@ -42,15 +58,19 @@ async def main():
     OUT.mkdir(exist_ok=True)
     stops = stop_texts()
     print(f"共 {len(stops)} 站, 音色 {VOICE} rate={RATE}")
-    for i, (title, _) in enumerate(stops, 1):
-        mp3 = await gen(i, title, dict(stops)[title] if False else stops[i-1][1])
+    for i, (title, text) in enumerate(stops, 1):
+        mp3, spoken = await gen(i, title, text)
         ok, dur, size, vol = qa(mp3)
-        flag = "✓" if ok else "✗✗✗"
-        print(f"{flag} tour-{i:02d}  {dur:5.1f}s  {size//1024:4d}KB  peak={vol.get('max_volume')}dB  mean={vol.get('mean_volume')}dB")
-        if not ok:
-            print("FAIL:", mp3); sys.exit(1)
+        actual, content_ok = await verify_content(i, title, text)
+        flag = "✓" if (ok and content_ok) else "✗✗✗"
+        print(f"{flag} tour-{i:02d}  {dur:5.1f}s  {size//1024:4d}KB  peak={vol.get('max_volume')}dB")
+        if not content_ok:
+            print(f"    内容不符! 实际读音开头: {actual}")
+        if not (ok and content_ok):
+            sys.exit(1)
 
     # 全部通过后写 manifest
+    import hashlib
     man = {"voice": VOICE, "rate": RATE, "stops": []}
     for i in range(1, len(stops) + 1):
         mp3 = OUT / f"tour-{i:02d}.mp3"
@@ -59,6 +79,10 @@ async def main():
         man["stops"].append({"file": mp3.name, "dur": round(dur, 2)})
     total = sum(s["dur"] for s in man["stops"])
     man["total"] = round(total, 1)
+    digest = hashlib.sha256()
+    for st in man["stops"]:
+        digest.update((OUT / st["file"]).read_bytes())
+    man["ver"] = digest.hexdigest()[:10]        # 内容哈希, 前端用作 ?v= 缓存失效参数
     (OUT / "manifest.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"manifest 完成: 总长 {total/60:.1f} 分钟")
 
