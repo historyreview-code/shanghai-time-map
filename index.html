@@ -110,8 +110,12 @@
   #tour-card .tour-text { color: #ccc; font-size: 12.5px; user-select: text; }
   #tour-card .tour-bar { height: 3px; background: #3d4356; border-radius: 2px; overflow: hidden; margin-top: 10px; }
   #tour-card .tour-bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+  #tour-card .narr-line { display: block; height: 2px; width: 0; border-radius: 2px; margin: 6px 0 -4px;
+    background: linear-gradient(90deg, #8a6d2f, #ffd98a); }   /* 配音进度细线, 静音时保持 0 宽 */
   #tour-card .tour-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
   #tour-card .tour-foot .ctl { padding: 4px 10px; font-size: 12px; }
+  #tour-card .tour-foot #btn-narr.on { color: var(--accent); }
+  #tour-card .tour-foot #btn-narr:not(.on) { opacity: .55; }
   #tour-card .tour-foot #tour-exit { margin-left: auto; }
 
   .leaflet-container { background: #101216; }
@@ -212,10 +216,12 @@
   <div class="tour-head"><span class="tour-era"></span><span class="tour-step"></span></div>
   <h3></h3>
   <div class="tour-text"></div>
+  <i class="narr-line" aria-hidden="true"></i>
   <div class="tour-bar"><i></i></div>
   <div class="tour-foot">
     <button class="ctl" id="tour-prev">⏮ 上一步</button>
     <button class="ctl" id="tour-next">下一步 ⏭</button>
+    <button class="ctl" id="btn-narr">🔊 配音</button>
     <button class="ctl" id="tour-exit">✕ 退出</button>
   </div>
 </div>
@@ -885,7 +891,10 @@ function tourGo(i) {
   });
   // 本站停留计时 + 进度条
   clearTimeout(tourTimer);
-  const dwell = s.dwell ?? 8000;
+  let dwell = s.dwell ?? 8000;
+  const nm = narr.manifest && narr.manifest.stops[tourIdx];
+  if (narr.on && nm) dwell = Math.max(dwell, Math.round((nm.dur + 1.6) * 1000));
+  narrPlay(tourIdx);
   tourTimer = setTimeout(() => {
     if (!tourOn) return;
     if (tourIdx >= TOUR_STOPS.length - 1) exitTour();
@@ -906,6 +915,7 @@ function enterTour() {
 function exitTour() {
   tourOn = false; tourToken++;
   clearTimeout(tourTimer);
+  narrStop();
   clearAnnoFlash();
   updateAnno(focusYear());    // 收回可能在 echo 站临时唤出的批注
   tourCard.style.display = "none";
@@ -916,6 +926,74 @@ tourBtn.addEventListener("click", () => tourOn ? exitTour() : enterTour());
 document.getElementById("tour-prev").addEventListener("click", () => tourGo(tourIdx - 1));
 document.getElementById("tour-next").addEventListener("click", () => tourGo(tourIdx + 1));
 document.getElementById("tour-exit").addEventListener("click", exitTour);
+
+/* ---------------- 导览配音 ----------------
+   到站自动朗读解说词(assets/audio/, scripts/make_tour_audio.py 生成)。
+   浏览器自动播放策略: 用户点过「时间之旅」即有手势, 一般放行; 若被拒则静默收起按钮不打断导览。
+   开启配音时到站停留时长自动取 max(剧本dwell, 音频长+1.6s), 关闭时保持原节奏。 */
+const narr = { audio: null, manifest: null,
+  on: (() => { try { return localStorage.getItem("stm-narr") !== "0"; } catch { return true; } })(),
+  wanted: -1, timer: 0 };
+const btnNarr = document.getElementById("btn-narr");
+function syncNarrBtn() {
+  btnNarr.textContent = narr.on ? "🔊 配音" : "🔇 静音";
+  btnNarr.classList.toggle("on", narr.on);
+  btnNarr.title = narr.on ? "点击关闭解说音频" : "点击开启解说音频";
+}
+function ensureAudio() {
+  if (narr.audio) return narr.audio;
+  const a = new Audio();
+  const line = () => tourCard.querySelector(".narr-line");
+  a.addEventListener("timeupdate", () => {
+    const ln = line(); if (ln && narr.wanted >= 0)
+      ln.style.width = (a.duration ? (a.currentTime / a.duration) * 100 : 0) + "%";
+  });
+  a.addEventListener("ended", () => {
+    if (narr.wanted === -1) return;
+    narr.wanted = -1;
+    const ln = line(); if (ln) ln.style.width = "0";
+  });
+  narr.audio = a; return a;
+}
+function narrStop() {
+  clearTimeout(narr.timer);
+  narr.wanted = -1;
+  if (narr.audio) narr.audio.pause();
+  const ln = tourCard.querySelector(".narr-line"); if (ln) ln.style.width = "0";
+}
+function narrPlay(i) {
+  clearTimeout(narr.timer);
+  narr.wanted = -1;
+  if (narr.audio) narr.audio.pause();
+  const ln = tourCard.querySelector(".narr-line"); if (ln) ln.style.width = "0";
+  if (!narr.on || !narr.manifest || !tourOn) return;
+  const m = narr.manifest.stops[i];
+  if (!m) return;
+  narr.timer = setTimeout(() => {           // 等卡片落定再开口
+    const a = ensureAudio();
+    a.src = `assets/audio/${m.file}`;
+    narr.wanted = i;
+    a.play().catch(() => {                  // 自动播放被拒: 收起按钮, 不打断导览
+      narr.on = false; syncNarrBtn();
+    });
+    const nx = narr.manifest.stops[i + 1];   // 预取下一站
+    if (nx) { try { const p = new Audio(`assets/audio/${nx.file}`); p.preload = "auto"; p.load(); } catch {} }
+  }, 400);
+}
+btnNarr.addEventListener("click", () => {
+  narr.on = !narr.on;
+  try { localStorage.setItem("stm-narr", narr.on ? "1" : "0"); } catch {}
+  syncNarrBtn();
+  if (!narr.on) narrStop();
+  else if (tourOn) narrPlay(tourIdx);
+});
+syncNarrBtn();
+(async () => {   // 时长表懒加载; 拿不到就整体静默降级(无配音按原 dwell 走)
+  try {
+    const r = await fetch("assets/audio/manifest.json", { cache: "no-cache" });
+    if (r.ok) narr.manifest = await r.json();
+  } catch {}
+})();
 
 /* ---------------- URL hash 状态 ---------------- */
 function updateHash() {

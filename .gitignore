@@ -6,3 +6,7 @@ maps/uploads/
 
 .DS_Store
 *.log
+
+# QA 试验台产物(可用 scripts/make_qa_offline.py 重建)
+maps/osmstub/
+_qa_offline.html

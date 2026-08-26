@@ -1,0 +1,55 @@
+{
+ "voice": "zh-CN-YunjianNeural",
+ "rate": "+18%",
+ "stops": [
+  {
+   "file": "tour-01.mp3",
+   "dur": 15.26
+  },
+  {
+   "file": "tour-02.mp3",
+   "dur": 13.87
+  },
+  {
+   "file": "tour-03.mp3",
+   "dur": 13.49
+  },
+  {
+   "file": "tour-04.mp3",
+   "dur": 14.3
+  },
+  {
+   "file": "tour-05.mp3",
+   "dur": 13.49
+  },
+  {
+   "file": "tour-06.mp3",
+   "dur": 13.94
+  },
+  {
+   "file": "tour-07.mp3",
+   "dur": 13.25
+  },
+  {
+   "file": "tour-08.mp3",
+   "dur": 14.59
+  },
+  {
+   "file": "tour-09.mp3",
+   "dur": 13.7
+  },
+  {
+   "file": "tour-10.mp3",
+   "dur": 13.13
+  },
+  {
+   "file": "tour-11.mp3",
+   "dur": 11.26
+  },
+  {
+   "file": "tour-12.mp3",
+   "dur": 11.16
+  }
+ ],
+ "total": 161.4
+}
