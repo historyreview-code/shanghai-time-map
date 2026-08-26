@@ -132,7 +132,34 @@
   }
   .anno-label.small { font-size: 13px; letter-spacing: 1px; }
   .anno-label.ghost { font-size: 11px; color: #c5ba95; letter-spacing: 1px; }
-  .anno-elem { transition: opacity .65s; }
+  .anno-elem { transition: opacity .65s; filter: url(#rough-a); }
+  .anno-elem.alt { filter: url(#rough-b); }
+  /* 显影: 批注隐→显时播一次, 墨色落纸; 动画期间覆盖内联透明度 */
+  .anno-elem.enter { animation: anno-ink 1.1s ease-out; }
+  .anno-label.enter { animation: anno-ink-label 1.1s ease-out; }
+  @keyframes anno-ink {
+    0% { opacity: 0; fill-opacity: .32; }
+    60% { opacity: 1; fill-opacity: .24; }
+    100% { fill-opacity: .10; }
+  }
+  @keyframes anno-ink-label {
+    0% { opacity: 0; filter: blur(3px); }
+    100% { opacity: 1; filter: blur(0); }
+  }
+  /* 导览到站高亮: 描边加粗 + 填充呼吸 ×2 轮(约3秒) */
+  .anno-elem.flash { animation: anno-flash 1.5s ease-in-out 2; }
+  .anno-label.flash { animation: anno-flash-label 1.5s ease-in-out 2; }
+  @keyframes anno-flash {
+    0%, 100% { stroke-width: 2.5; fill-opacity: .10; }
+    50% { stroke-width: 5; fill-opacity: .30; }
+  }
+  @keyframes anno-flash-label {
+    0%, 100% { text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.75); }
+    50% { text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 10px rgba(255,200,90,.95), 0 0 22px rgba(255,200,90,.55); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .anno-elem, .anno-label { animation: none !important; }
+  }
   .anno-row { display: flex; align-items: center; gap: 8px; padding: 5px 2px; cursor: pointer; color: #ddd; }
   .anno-row:hover .nm { color: #fff; }
 
@@ -153,6 +180,11 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <!-- 手绘颤动: 分形噪声位移让批注描边不再笔直; 两个种子交替, 相邻多边形不重样 -->
+  <filter id="rough-a"><feTurbulence type="fractalNoise" baseFrequency="0.013" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3"/></filter>
+  <filter id="rough-b"><feTurbulence type="fractalNoise" baseFrequency="0.017" numOctaves="2" seed="23" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4"/></filter>
+</defs></svg>
 <div id="map"></div>
 <div id="map2"></div>
 <div id="swipe-handle"></div>
@@ -218,6 +250,9 @@
  * ============================================================ */
 const MAPS_DIR = "maps/";
 const TILE_DIR = "maps/tiles/";
+/* 导览直达链接标志要在地图初始化前捕获: updateHash 的 replaceState 会立刻
+   把 #tour=1 抹成 #y=...&z=..., 之后再看 hash 就丢了 */
+const TOUR_AUTOSTART = new URLSearchParams(location.hash.slice(1)).get("tour") === "1";
 const FADE_MS = 650;
 const BOUNDS = [[31.165, 121.42], [31.295, 121.525]];
 
@@ -431,8 +466,8 @@ function buildAnnoLayer() {
       annoGroup.addLayer(a._lb);
     }
   });
-  ANNO.forEach(a => {   // 渲染后收集 DOM 以做透明度过渡
-    if (a._pg) { const el = a._pg.getElement(); if (el) el.classList.add("anno-elem"); }
+  ANNO.forEach((a, i) => {   // 渲染后收集 DOM 以做透明度过渡
+    if (a._pg) { const el = a._pg.getElement(); if (el) { el.classList.add("anno-elem"); if (i % 2) el.classList.add("alt"); } }
     if (a._lb) { const el = a._lb.getElement(); if (el) el.style.transition = "opacity .65s"; }
   });
 }
@@ -440,6 +475,8 @@ function updateAnno(year) {
   if (!annoGroup) return;
   ANNO.forEach(a => {
     const on = annoVisible && a.years[0] <= year && year <= a.years[1];
+    if (on && !a._shown) enterAnno(a);      // 隐→显: 墨迹显影
+    a._shown = on;
     if (a._pg) {
       const el = a._pg.getElement();
       if (el) { el.style.opacity = on ? "" : 0; el.style.pointerEvents = on ? "" : "none"; }
@@ -448,6 +485,51 @@ function updateAnno(year) {
       const el = a._lb.getElement();
       if (el) { el.style.opacity = on ? "" : 0; }
     }
+  });
+}
+
+/* 显影 / 高亮动画: enter 与 flash 互斥, 先清后加, 强制回流以便重复触发 */
+function annoLabelEl(a) {
+  const el = a._lb && a._lb.getElement();
+  return el ? el.querySelector(".anno-label") : null;
+}
+function animClass(el, cls) {
+  if (!el) return;
+  el.classList.remove("enter", "flash");
+  void el.getBoundingClientRect();
+  el.classList.add(cls);
+}
+function enterAnno(a) {
+  if (a._pg) animClass(a._pg.getElement(), "enter");
+  animClass(annoLabelEl(a), "enter");
+}
+let annoFlashed = [];
+function clearAnnoFlash() {
+  annoFlashed.forEach(a => {
+    if (a._pg) { const el = a._pg.getElement(); if (el) el.classList.remove("flash"); }
+    const le = annoLabelEl(a); if (le) le.classList.remove("flash");
+  });
+  annoFlashed = [];
+}
+/* 导览到站高亮本站相关批注; echo=true 时可临时唤出该年代已不存在的批注(如 1945 站
+   送别 1943 年交还的租界), 离站后由 setEra→updateAnno 自动收回 */
+function flashAnno(ids, echo) {
+  clearAnnoFlash();
+  if (!annoVisible || !ids) return;
+  const year = focusYear();
+  ids.forEach(id => {
+    const a = ANNO.find(x => x.id === id);
+    if (!a) return;
+    const inEra = a.years[0] <= year && year <= a.years[1];
+    if (!inEra && !echo) return;
+    if (!inEra) {   // 越年代临时唤出
+      [a._pg && a._pg.getElement(), a._lb && a._lb.getElement()].forEach(el => {
+        if (el) { el.style.opacity = ""; el.style.pointerEvents = ""; }
+      });
+    }
+    annoFlashed.push(a);
+    if (a._pg) animClass(a._pg.getElement(), "flash");
+    animClass(annoLabelEl(a), "flash");
   });
 }
 
@@ -648,25 +730,25 @@ function togglePlay() {
 
 /* ---------------- 导览模式（时间之旅）----------------
    每一站 = {year, center, zoom, title, text, dwell}；可选 poi=POI_DATA 坐标(到站后自动弹改名卡)，
-   compare=true 到站自动开卷帘。放映机只做三件事：setEra 切年代 → flyTo 飞镜头 → 定时进下一站。 */
+   compare=true 到站自动开卷帘，anno=[批注id]到站高亮对应历史区域(annoEcho=true 可唤出该年代已消失者)。 */
 const TOUR_STOPS = [
-  { year: 1855, center: [31.2195, 121.4930], zoom: 14, dwell: 9000, title: "城墙里的江南县城",
+  { year: 1855, center: [31.2195, 121.4930], zoom: 14, dwell: 9000, anno: ["city"], title: "城墙里的江南县城",
     text: "故事从一座明代城墙环抱的县城开始。开埠仅十二年，城内仍是江南市井，城外河浜纵横、稻田片片。谁能想到，这里将在百年后成为远东第一大都市。" },
-  { year: 1855, center: [31.2338, 121.4797], zoom: 15, poi: [31.2338, 121.4797], title: "洋泾浜：一河两界",
+  { year: 1855, center: [31.2338, 121.4797], zoom: 15, poi: [31.2338, 121.4797], anno: ["british", "fr49"], title: "洋泾浜：一河两界",
     text: "县城北面这条小河叫洋泾浜，是英租界与法租界的界河，两岸制度、语言各异，『洋泾浜英语』由此得名。1916 年填浜筑路，成了今天的延安东路。" },
-  { year: 1914, center: [31.2443, 121.4900], zoom: 15, poi: [31.2443, 121.4900], title: "外白渡桥就位",
+  { year: 1914, center: [31.2443, 121.4900], zoom: 15, poi: [31.2443, 121.4900], anno: ["is-s", "is-n"], title: "外白渡桥就位",
     text: "苏州河汇入黄浦江的口岸。1856 年这里还是收费的木桥，1907 年换成钢桁架桥——1914 年的地图上，它已是你今天熟悉的样子。" },
-  { year: 1914, center: [31.2280, 121.4692], zoom: 15, poi: [31.2280, 121.4692], title: "跑马厅圈下的城市中心",
+  { year: 1914, center: [31.2280, 121.4692], zoom: 15, poi: [31.2280, 121.4692], anno: ["is-s"], title: "跑马厅圈下的城市中心",
     text: "英国跑马总会圈下城区中心大片土地建第三跑马场。1951–52 年，这块地改建为人民广场与人民公园——上海地理中心的功能，延续了一个半世纪。" },
-  { year: 1914, center: [31.2200, 121.4590], zoom: 15, poi: [31.2200, 121.4590], title: "越界筑路的霞飞路",
+  { year: 1914, center: [31.2200, 121.4590], zoom: 15, poi: [31.2200, 121.4590], anno: ["fr14"], title: "越界筑路的霞飞路",
     text: "法租界一路向西越界筑路，1915 年这条林荫大道以法国元帅霞飞命名。它就是今天的淮海中路，此后一个世纪始终是上海最时髦的街道。" },
-  { year: 1914, center: [31.2205, 121.4905], zoom: 15, title: "拆城墙：边界变成路名",
+  { year: 1914, center: [31.2205, 121.4905], zoom: 15, anno: ["city"], title: "拆城墙：边界变成路名",
     text: "1912–1914 年，阻碍交通的明代城墙被整体拆除，墙基填壕筑成环城圆路——人民路与中华路。老县城的边界，从此只留在两条路名里。" },
-  { year: 1928, center: [31.2360, 121.4760], zoom: 16, poi: [31.2360, 121.4760], title: "南京路：亚洲第一街",
+  { year: 1928, center: [31.2360, 121.4760], zoom: 16, poi: [31.2360, 121.4760], anno: ["is-s"], title: "南京路：亚洲第一街",
     text: "俗称『大马路』的花园弄 1865 年定名南京路。到 1920 年代，先施、永安、新新、大新四大公司在此竞技，南京路已是亚洲最繁华的商业街。" },
-  { year: 1928, center: [31.2246, 121.4324], zoom: 15, poi: [31.2246, 121.4324], title: "租界西缘的圣约翰大学",
+  { year: 1928, center: [31.2246, 121.4324], zoom: 15, poi: [31.2246, 121.4324], anno: ["is-s"], title: "租界西缘的圣约翰大学",
     text: "越过租界西缘，苏州河拐弯处是 1879 年创立的圣约翰大学。1952 年院系调整后校园交给华东政法——地图上这片校园的格局，保留至今。" },
-  { year: 1945, center: [31.2350, 121.4750], zoom: 13, title: "战后：租界百年落幕",
+  { year: 1945, center: [31.2350, 121.4750], zoom: 13, anno: ["is-s", "is-n", "fr14"], annoEcho: true, dwell: 10000, title: "战后：租界百年落幕",
     text: "抗战胜利，百年租界史结束，上海完整回到中国手中。拉远看 1945 年的全城：道路骨架已经成型，城市在战损中等待复兴。" },
   { year: 1973, center: [31.2730, 121.4670], zoom: 15, poi: [31.2730, 121.4670], title: "公园与广场的年代",
     text: "跑马厅成了人民广场，虹口公园 1956 年因鲁迅墓迁入更名鲁迅公园。绿地与广场，重塑了这座工业城市的公共空间。" },
@@ -682,7 +764,9 @@ const tourBtn = document.getElementById("btn-tour");
 function tourGo(i) {
   tourIdx = Math.max(0, Math.min(TOUR_STOPS.length - 1, i));
   const s = TOUR_STOPS[tourIdx];
-  if (playing) togglePlay();                                  // 导览接管, 停掉穿越播放
+  tourToken++;                    // 先作废旧站回调再动镜头: 中断飞行可能同步触发 moveend, token 若未更新会被旧站回调漏过
+  clearAnnoFlash();                                             // 收上一站批注高亮/临时唤出
+  if (playing) togglePlay();                                    // 导览接管, 停掉穿越播放
   const ei = ERAS.findIndex(e => e.year === s.year);
   if (ei >= 0) setEra(ei);
   if (s.compare ? !compareMode : compareMode) toggleCompare(); // 到站对齐卷帘状态(2025 由 setEra 自动关)
@@ -691,11 +775,12 @@ function tourGo(i) {
   tourCard.querySelector(".tour-step").textContent = `${tourIdx + 1} / ${TOUR_STOPS.length}`;
   tourCard.querySelector("h3").textContent = s.title;
   tourCard.querySelector(".tour-text").textContent = s.text;
-  // POI 改名卡: 飞行落定后弹出。token 防止快速切站时上一站的 moveend 迟到开错卡
-  const tok = ++tourToken;
+  // POI 改名卡 + 批注高亮: 飞行落定后触发。token 防止快速切站时上一站的 moveend 迟到
+  const tok = tourToken;
   map.once("moveend", () => {
-    if (!tourOn || tok !== tourToken || !s.poi || !poiLayer) return;
-    poiLayer.eachLayer(mk => { if (mk.getLatLng().equals(s.poi)) mk.openPopup(); });
+    if (!tourOn || tok !== tourToken) return;
+    if (s.poi && poiLayer) poiLayer.eachLayer(mk => { if (mk.getLatLng().equals(s.poi)) mk.openPopup(); });
+    if (s.anno) flashAnno(s.anno, s.annoEcho);
   });
   // 本站停留计时 + 进度条
   clearTimeout(tourTimer);
@@ -720,6 +805,8 @@ function enterTour() {
 function exitTour() {
   tourOn = false; tourToken++;
   clearTimeout(tourTimer);
+  clearAnnoFlash();
+  updateAnno(focusYear());    // 收回可能在 echo 站临时唤出的批注
   tourCard.style.display = "none";
   map.closePopup();
   tourBtn.textContent = "🎬 时间之旅"; tourBtn.classList.remove("on");
@@ -773,8 +860,8 @@ Promise.all([
   buildAnnoLayer();
   if (!applyHash()) setEra(ERAS.length - 1, true);
   else buildPoiLayer();
-  // 分享链接一键开导览: #y=1855&tour=1
-  if (new URLSearchParams(location.hash.slice(1)).get("tour") === "1")
+  // 分享链接一键开导览: #tour=1 (标志在脚本开头已捕获, 防 updateHash 抹掉)
+  if (TOUR_AUTOSTART)
     setTimeout(enterTour, 600);
 }).catch(e => {
   document.getElementById("era-label").innerHTML = "meta.json 加载失败<br><small>请先运行 scripts/fetch_maps.py</small>";
