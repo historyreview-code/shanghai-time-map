@@ -163,6 +163,24 @@
   .anno-row { display: flex; align-items: center; gap: 8px; padding: 5px 2px; cursor: pointer; color: #ddd; }
   .anno-row:hover .nm { color: #fff; }
 
+  /* ---------- 年代统一调色: 纸纹颗粒 + 四角晕影, 五张来源各异的图收敛成一套藏品 ---------- */
+  #veil { position: absolute; inset: 0; pointer-events: none; z-index: 640;
+    background: radial-gradient(ellipse at 50% 42%, transparent 58%, rgba(48,34,20,.26)); }
+  #veil::after { content: ""; position: absolute; inset: 0; opacity: .05;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .33 0 0 0 0 .22 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E") repeat;
+    background-size: 240px 240px; }
+  #veil.off { display: none; }
+
+  /* ---------- 老路名标注: 新旧名对照, 沿街走向微倾 ---------- */
+  .road-label { display: inline-flex; flex-direction: column; align-items: center; gap: 2px;
+    white-space: nowrap; pointer-events: none; transition: opacity .65s; }
+  .road-label .old { font-family: "LongCang", "Kaiti SC", "STKaiti", serif; font-size: 16px;
+    letter-spacing: 2px; color: #f3dfad;
+    text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 7px rgba(60,40,10,.9); }
+  .road-label .now { font-family: "Kaiti SC", "STKaiti", serif; font-size: 10px;
+    letter-spacing: 1px; color: #cfc39e; text-shadow: 0 1px 2px rgba(0,0,0,.95); }
+  .road-label.vert .old, .road-label.vert .now { writing-mode: vertical-rl; }
+
   /* ---------- 响应式: 窄屏 / 触屏 ---------- */
   @media (max-width: 860px) {
     #about { max-width: 200px; font-size: 11px; }
@@ -187,6 +205,7 @@
 </defs></svg>
 <div id="map"></div>
 <div id="map2"></div>
+<div id="veil" aria-hidden="true"></div>
 <div id="swipe-handle"></div>
 <div id="lens-wrap"><div id="lens"></div><div id="lens-tag"></div></div>
 <div id="tour-card" class="panel">
@@ -279,6 +298,28 @@ function fadeContainer(layer, op) {
   const c = layer.getContainer ? layer.getContainer() : layer.getElement();
   if (c) { c.style.transition = `opacity ${FADE_MS}ms`; }
   layer.setOpacity(op);
+}
+
+/* ---------------- 年代统一调色 ----------------
+   五张图来源/年代/印刷工艺各异, 色温跳跃; 每代一组轻滤镜把黄度与对比拉齐,
+   叠加 #veil 纸纹后整站统一为"一套老地图藏品"。图层开关可回原片。 */
+const GRADE = {
+  1855: "sepia(.10) saturate(1.02) brightness(1.03) contrast(.97)",
+  1914: "sepia(.16) saturate(.88) brightness(1.04) contrast(.96)",
+  1928: "sepia(.16) saturate(.92) brightness(1.02) contrast(.98)",
+  1945: "sepia(.20) saturate(.90) brightness(1.06) contrast(.94)",
+  1973: "sepia(.16) saturate(.75) brightness(1.05)",
+};
+const GRADE_OSM = "saturate(.82) brightness(1.02)";   // 今日 OSM 也稍降饱和, 免得跳戏
+let graded = true;
+function applyGrade(layer, year) {   // year=null → OSM
+  const el = layer.getContainer ? layer.getContainer() : layer.getElement();
+  if (!el) return;
+  el.style.filter = graded ? ((year === null ? GRADE_OSM : GRADE[year]) || "") : "";
+}
+function applyAllGrades() {
+  ERAS.forEach(e => { if (!e.isTile && e.layer) applyGrade(e.layer, e.year); });
+  if (typeof osm !== "undefined") applyGrade(osm, null);
 }
 
 /* ---------------- 名称变迁 POI ---------------- */
@@ -537,6 +578,16 @@ function flashAnno(ids, echo) {
 function buildLayerPanel() {
   const list = document.getElementById("layer-list");
   list.innerHTML = "";
+  const gr = document.createElement("div");   // 年代调色总开关(含纸纹晕影)
+  gr.className = "anno-row";
+  gr.innerHTML = `<input type="checkbox" ${graded ? "checked" : ""} title="统一纸感调色 / 原片">
+    <span class="nm">🎨 年代调色 · 纸感</span>`;
+  gr.querySelector("input").addEventListener("change", ev => {
+    graded = ev.target.checked;
+    document.getElementById("veil").classList.toggle("off", !graded);
+    applyAllGrades();
+  });
+  list.appendChild(gr);
   const ar = document.createElement("div");
   ar.className = "anno-row";
   ar.innerHTML = `<input type="checkbox" ${annoVisible ? "checked" : ""} title="显示/隐藏历史批注">
@@ -564,7 +615,7 @@ function buildLayerPanel() {
 function setLayerOpacity(i, op, cb) {
   const e = ERAS[i];
   e.opacity = op;
-  if (!e.layer) e.layer = makeLayer(e), e.layer.addTo(map);
+  if (!e.layer) { e.layer = makeLayer(e); e.layer.addTo(map); applyGrade(e.layer, e.year); }
   fadeContainer(e.layer, op);
   if (cb) cb.checked = op > 0;
   else if (e._cb) e._cb.checked = op > 0;
@@ -858,6 +909,7 @@ Promise.all([
 
   buildLayerPanel();
   buildAnnoLayer();
+  applyAllGrades();
   if (!applyHash()) setEra(ERAS.length - 1, true);
   else buildPoiLayer();
   // 分享链接一键开导览: #tour=1 (标志在脚本开头已捕获, 防 updateHash 抹掉)
