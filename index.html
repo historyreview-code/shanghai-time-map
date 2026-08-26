@@ -574,6 +574,46 @@ function flashAnno(ids, echo) {
   });
 }
 
+/* ---------------- 老路名标注（新旧名对照, 随年代显隐） ----------------
+   法租界/公共租界主干道的旧名沿街浮现: zoom≥15、年份落在该路名通行窗口内才显示,
+   2025 与 OSM 自带今名重叠故窗口一律止于改元年份。角度为屏幕空间目测沿街值;
+   vert=true 的南北向街用竖排字。 */
+const ROAD_LABELS = [
+  { pos: [31.2190, 121.4590], old: "霞飞路",     now: "今淮海中路", from: 1915, to: 1942, angle: -12 },
+  { pos: [31.2300, 121.4790], old: "爱多亚路",   now: "今延安东路", from: 1916, to: 1942, angle: -9 },
+  { pos: [31.2288, 121.4560], old: "静安寺路",   now: "今南京西路", from: 1862, to: 1943, angle: -14 },
+  { pos: [31.2352, 121.4785], old: "南京路",     now: "今南京东路", from: 1865, to: 1949, angle: -4 },
+  { pos: [31.2075, 121.4405], old: "贝当路",     now: "今衡山路",   from: 1922, to: 1942, angle: 36 },
+  { pos: [31.2148, 121.4650], old: "马思南路",   now: "今思南路",   from: 1914, to: 1942, vert: true },
+  { pos: [31.2265, 121.4290], old: "极司非而路", now: "今万航渡路", from: 1864, to: 1943, angle: -25 },
+  { pos: [31.2220, 121.4485], old: "福煦路",     now: "今延安中路", from: 1919, to: 1942, angle: -10 },
+  { pos: [31.2205, 121.4248], old: "白利南路",   now: "今长宁路",   from: 1901, to: 1943, angle: -16 },
+  { pos: [31.2172, 121.4672], old: "蒲石路",     now: "今长乐路",   from: 1920, to: 1942, angle: -10 },
+];
+let roadGroup = null, roadsVisible = true;
+function buildRoadLayer() {
+  roadGroup = L.layerGroup().addTo(map);
+  ROAD_LABELS.forEach(r => {
+    r._mk = L.marker(r.pos, { interactive: false, keyboard: false,
+      icon: L.divIcon({ className: "", iconSize: null,
+        html: `<span class="road-label${r.vert ? " vert" : ""}"
+          style="transform:translate(-50%,-50%)${r.vert ? "" : ` rotate(${r.angle}deg)`}"><span class="old">${r.old}</span><span class="now">${r.now}</span></span>` }) });
+    roadGroup.addLayer(r._mk);
+  });
+  updateRoadLabels(focusYear(), map.getZoom());
+}
+function updateRoadLabels(year, zoom) {
+  if (!roadGroup) return;
+  ROAD_LABELS.forEach(r => {
+    const el = r._mk && r._mk.getElement();
+    if (el) {
+      const on = roadsVisible && zoom >= 15 && r.from <= year && year <= r.to;
+      el.style.opacity = on ? "" : 0;
+    }
+  });
+}
+map.on("zoomend moveend", () => updateRoadLabels(focusYear(), map.getZoom()));
+
 /* ---------------- 图层面板 ---------------- */
 function buildLayerPanel() {
   const list = document.getElementById("layer-list");
@@ -588,6 +628,15 @@ function buildLayerPanel() {
     applyAllGrades();
   });
   list.appendChild(gr);
+  const rr = document.createElement("div");   // 老路名标注开关
+  rr.className = "anno-row";
+  rr.innerHTML = `<input type="checkbox" ${roadsVisible ? "checked" : ""} title="显示/隐藏老路名">
+    <span class="nm">📜 老路名（zoom≥15）</span>`;
+  rr.querySelector("input").addEventListener("change", ev => {
+    roadsVisible = ev.target.checked;
+    updateRoadLabels(focusYear(), map.getZoom());
+  });
+  list.appendChild(rr);
   const ar = document.createElement("div");
   ar.className = "anno-row";
   ar.innerHTML = `<input type="checkbox" ${annoVisible ? "checked" : ""} title="显示/隐藏历史批注">
@@ -652,6 +701,7 @@ function setEra(i, instant) {
     r.classList.toggle("focus", j === i));
   buildPoiLayer();
   updateAnno(ERAS[i].year);
+  updateRoadLabels(ERAS[i].year, map.getZoom());   // 切年代不触发 moveend, 路名层须同频刷新
   syncLensLayer();
   updateHash();
 }
@@ -909,6 +959,7 @@ Promise.all([
 
   buildLayerPanel();
   buildAnnoLayer();
+  buildRoadLayer();
   applyAllGrades();
   if (!applyHash()) setEra(ERAS.length - 1, true);
   else buildPoiLayer();
