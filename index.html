@@ -275,6 +275,8 @@
  * ============================================================ */
 const MAPS_DIR = "maps/";
 const TILE_DIR = "maps/tiles/";
+/* 瓦片缓存版本: 重切/清洗源图后 +1, 让所有瓦片 URL 换代绕开 Pages 与浏览器媒体缓存 */
+const TILE_VER = "2";
 /* 导览直达链接标志要在地图初始化前捕获: updateHash 的 replaceState 会立刻
    把 #tour=1 抹成 #y=...&z=..., 之后再看 hash 就丢了 */
 const TOUR_AUTOSTART = new URLSearchParams(location.hash.slice(1)).get("tour") === "1";
@@ -691,7 +693,7 @@ function makeLayer(e) {
   if (e.isTile) return osm;
   const z = 2100 - e.year;   // 越近代越靠上, 叠加顺序不随勾选次序变化
   if (e.tiled) {
-    return L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.webp`, {
+    return L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.webp?v=${TILE_VER}`, {
       bounds: L.latLngBounds(BOUNDS), maxNativeZoom: 16, maxZoom: 19,
       attribution: e.attribution, opacity: 0, zIndex: z,
     });
@@ -802,7 +804,7 @@ function toggleLens() {
         { maxZoom: 19, opacity: 0 }).addTo(lensMap);   // 2025 焦点时镜头里也有内容
       ERAS.forEach(e => {
         if (e.isTile || !e.tiled) return;
-        lensLayers[e.year] = L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.webp`,
+        lensLayers[e.year] = L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.webp?v=${TILE_VER}`,
           { bounds: L.latLngBounds(BOUNDS), maxNativeZoom: 16, maxZoom: 19, opacity: 0 }).addTo(lensMap);
       });
     }
