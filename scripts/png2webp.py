@@ -18,11 +18,11 @@ def convert(p):
         return (p, "skip")
     try:
         img = Image.open(p)
-        if img.mode in ("RGBA", "P"):
-            bg = Image.new("RGB", img.size, (0, 0, 0))
-            rgba = img.convert("RGBA")
-            bg.paste(rgba, mask=rgba.split()[3])
-            img = bg
+        # 必须保留 alpha: 曾为省体积把透明垫成纯黑再存 RGB,
+        # 结果每张历史地图带一圈不透明黑色方块、多层叠加也无法透出下层。
+        # WebP 原生支持 alpha, 浏览器/Leaflet 渲染无碍。
+        if img.mode != "RGBA":
+            img = img.convert("RGBA")
         img.save(webp, "WEBP", quality=Q, method=METHOD)
         return (p, "ok")
     except Exception as e:
