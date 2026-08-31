@@ -3,9 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="上海时间地图:1855–2025 六个时代自由穿越, 历史地图与今天卷帘对比, 名称变迁 POI, 手绘批注与配音导览。">
+<meta property="og:title" content="上海时间地图 · 1855–2025">
+<meta property="og:description" content="拖动时间轴穿越六个时代; 卷帘对比 1973 与今天的上海; 一键时间之旅配音导览。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://historyreview-code.github.io/shanghai-time-map/">
+<meta property="og:image" content="https://historyreview-code.github.io/shanghai-time-map/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <title>上海时间地图 · 1855–2025</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="%23101216"/><circle cx="16" cy="16" r="8.5" fill="%23e8b04b"/><path d="M16 7.5 A8.5 8.5 0 0 0 7.5 16" stroke="%23f5e9cd" stroke-width="2.5" fill="none"/></svg>'>
+<link rel="stylesheet" href="assets/vendor/leaflet.css">
+<script src="assets/vendor/leaflet.js"></script>
 <style>
   :root { --panel: rgba(20,22,28,.88); --accent: #e8b04b; }
   * { box-sizing: border-box; }
@@ -17,7 +26,7 @@
   .panel {
     position: absolute; z-index: 1000; color: #ddd;
     background: var(--panel); border-radius: 12px; padding: 12px 14px;
-    font-size: 12.5px; line-height: 1.6; backdrop-filter: blur(6px);
+    font-size: 12.5px; line-height: 1.6; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
     box-shadow: 0 6px 24px rgba(0,0,0,.5); user-select: none;
   }
 
@@ -51,7 +60,7 @@
     position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
     width: min(860px, calc(100% - 28px));
     background: var(--panel); color: #eee; border-radius: 14px;
-    padding: 10px 18px 12px; backdrop-filter: blur(6px);
+    padding: 10px 18px 12px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
     box-shadow: 0 6px 24px rgba(0,0,0,.5); z-index: 1000; user-select: none;
   }
   #timeline .row { display: flex; align-items: center; gap: 12px; }
@@ -119,12 +128,17 @@
   #tour-card .tour-foot #tour-exit { margin-left: auto; }
 
   .leaflet-container { background: #101216; }
+  /* 缩放与署名挪到左下: 左上原位被信息卡盖住; 卷帘裁掉右半时左下仍可见, 署名合规 */
+  .leaflet-control-attribution { background: rgba(16,18,22,.78); color: #99a; font-size: 10px; }
+  .leaflet-control-attribution a { color: var(--accent); }
+  .leaflet-bar a { background: #2d3242; color: #ddd; border-bottom: 1px solid #3d4356; }
+  .leaflet-bar a:hover { background: #3a4157; color: #fff; }
 
   /* ---------------- 历史区域批注（手写示意） ---------------- */
   @font-face {
     font-family: "LongCang";
-    src: url("assets/longcang-subset.woff2") format("woff2"),
-         url("assets/longcang-subset.ttf") format("truetype");
+    src: url("assets/longcang-subset.woff2?v=1") format("woff2"),
+         url("assets/longcang-subset.ttf?v=1") format("truetype");
     font-display: swap;
   }
   .anno-label {
@@ -190,10 +204,12 @@
     #about { max-width: 200px; font-size: 11px; }
     #about h1 { font-size: 14px; }
     #layers { width: 172px; font-size: 11px; }
-    #tour-card { width: calc(100vw - 24px); left: 12px; bottom: 96px; }
+    #tour-card { width: calc(100vw - 24px); left: 12px; bottom: 150px; }
     #era-label { min-width: 120px; font-size: 16px; }
     #timeline { padding: 8px 10px 10px; }
     #timeline .row { flex-wrap: wrap; row-gap: 6px; }
+    #swipe-handle { bottom: 150px; }          /* 窄屏时间轴换行变高, 手柄/卡片随之抬高 */
+    .leaflet-bottom { bottom: 108px; }        /* 缩放/署名控件抬到时间轴上方 */
   }
   @media (pointer: coarse) {
     #btn-lens { display: none; }   /* 放大镜依赖鼠标悬停, 触屏隐藏 */
@@ -275,12 +291,17 @@
  * ============================================================ */
 const MAPS_DIR = "maps/";
 const TILE_DIR = "maps/tiles/";
-/* 瓦片缓存版本: 重切/清洗源图后 +1, 让所有瓦片 URL 换代绕开 Pages 与浏览器媒体缓存 */
-const TILE_VER = "3";
+/* 瓦片缓存版本: 重切/清洗源图后 +1, 让所有瓦片 URL 换代绕开 Pages 与浏览器媒体缓存
+   (OSM 自托管瓦片同用此参数; 字体子集扩充时单独给 @font-face 的 url 加 ?v=N) */
+const TILE_VER = "4";
+/* OSM 底图已自托管(scripts/fetch_osm_tiles.py 一次性镜像 bbox z11-16):
+   同源/大陆可达/QA 确定性; 瓦片只覆盖 bbox, 配合 map 的 maxBounds 不出图框 */
+const OSM_URL = TILE_DIR + "osm/{z}/{x}/{y}.webp?v=" + TILE_VER;
 /* 导览直达链接标志要在地图初始化前捕获: updateHash 的 replaceState 会立刻
    把 #tour=1 抹成 #y=...&z=..., 之后再看 hash 就丢了 */
 const TOUR_AUTOSTART = new URLSearchParams(location.hash.slice(1)).get("tour") === "1";
-const FADE_MS = 650;
+const REDUCED = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const FADE_MS = REDUCED ? 0 : 650;
 const BOUNDS = [[31.165, 121.42], [31.295, 121.525]];
 
 let ERAS = [];            // {year,file,title,title_short,layer,opacity,tiled}
@@ -297,9 +318,12 @@ const map = L.map("map", {
   zoomSnap: 0.5, zoomDelta: 0.5,    // 半级步进, 缩放过渡更细腻
   wheelPxPerZoomLevel: 120,         // 默认60 → 滚一倍距离才变一级, 降低滚轮灵敏度
   wheelDebounceTime: 80,            // 稍长去抖, 触控板惯性滚动不连跳
+  maxBounds: L.latLngBounds(BOUNDS).pad(0.4), maxBoundsViscosity: 0.8,   // 底图只覆盖 bbox, 拖出图框即空白
 });
-const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-  { attribution: OSM_ATTR, maxZoom: 19 }).addTo(map);
+const osm = L.tileLayer(OSM_URL,
+  { attribution: OSM_ATTR, maxZoom: 19, bounds: L.latLngBounds(BOUNDS), maxNativeZoom: 16 }).addTo(map);
+map.zoomControl.setPosition("bottomleft");          // 默认左上被信息卡盖住
+map.attributionControl.setPosition("bottomleft");   // 卷帘裁掉右半时署名仍在画面内(合规)
 
 /* 瓦片容器淡入淡出; instant 用于需要跳变不过渡的场合(如进场前先归零) */
 function fadeContainer(layer, op, instant) {
@@ -814,10 +838,11 @@ function applySwipe() {
   if (compareMode && !map2) {
     const d = document.getElementById("map2");
     d.style.display = "block";
-    map2 = L.map(d, { zoomControl: false, attributionControl: false, dragging: false,
+    map2 = L.map(d, { zoomControl: false, attributionControl: true, dragging: false,
       scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false,
       center: map.getCenter(), zoom: map.getZoom() });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map2);
+    L.tileLayer(OSM_URL, { attribution: OSM_ATTR, maxZoom: 19, maxNativeZoom: 16,
+      bounds: L.latLngBounds(BOUNDS) }).addTo(map2);
   }
   mapEl.style.clipPath = compareMode ? `inset(0 ${100 - swipePct}% 0 0)` : "";   // 左半：历史地图
   if (map2) {
@@ -879,8 +904,8 @@ function toggleLens() {
       lensMap = L.map("lens", { zoomControl: false, attributionControl: false, dragging: false,
         scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false,
         minZoom: 11, maxZoom: 19, center: map.getCenter(), zoom: Math.min(map.getZoom() + 2, 19) });
-      lensOsm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-        { maxZoom: 19, opacity: 0 });   // 2025 焦点时镜头里也有内容
+      lensOsm = L.tileLayer(OSM_URL,
+        { maxZoom: 19, maxNativeZoom: 16, bounds: L.latLngBounds(BOUNDS), opacity: 0 });   // 2025 焦点时镜头里也有内容
       ERAS.forEach(e => {
         if (e.isTile || !e.tiled) return;
         lensLayers[e.year] = L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.webp?v=${TILE_VER}`,
@@ -969,7 +994,7 @@ function tourGo(i) {
   const ei = ERAS.findIndex(e => e.year === s.year);
   if (ei >= 0) setEra(ei);
   if (s.compare ? !compareMode : compareMode) toggleCompare(); // 到站对齐卷帘状态(2025 由 setEra 自动关)
-  map.flyTo(s.center, s.zoom, { duration: 2.2 });
+  map.flyTo(s.center, s.zoom, { duration: REDUCED ? 0 : 2.2 });
   tourCard.querySelector(".tour-era").textContent = s.year;
   tourCard.querySelector(".tour-step").textContent = `${tourIdx + 1} / ${TOUR_STOPS.length}`;
   tourCard.querySelector("h3").textContent = s.title;
@@ -995,9 +1020,9 @@ function tourGo(i) {
     else tourGo(tourIdx + 1);
   }, dwell);
   const bar = tourCard.querySelector(".tour-bar i");
-  bar.style.transition = "none"; bar.style.width = "0";
+  bar.style.transition = "none"; bar.style.width = REDUCED ? "100%" : "0";
   void bar.offsetWidth;                                       // 强制 reflow, 重启动画
-  bar.style.transition = `width ${dwell}ms linear`; bar.style.width = "100%";
+  if (!REDUCED) { bar.style.transition = `width ${dwell}ms linear`; bar.style.width = "100%"; }
 }
 function enterTour() {
   tourOn = true;
@@ -1101,8 +1126,13 @@ function updateHash() {
 map.on("moveend zoomend", updateHash);
 function applyHash() {
   const p = new URLSearchParams(location.hash.slice(1));
-  if (!p.has("y") && !p.has("z")) return;
-  const y = +p.get("y"), i = ERAS.findIndex(e => e.year === y);
+  if (!p.has("y") && !p.has("z")) return false;
+  const y = +p.get("y");
+  let i = ERAS.findIndex(e => e.year === y);
+  if (i < 0 && y) {   // 非锚点年份(如 #y=1942)吸附最近锚点, 不再整页回退默认年代
+    let bd = Infinity;
+    ERAS.forEach((e, j) => { const d = Math.abs(e.year - y); if (d < bd) { bd = d; i = j; } });
+  }
   if (p.has("c")) { const [lat, lng] = p.get("c").split(",").map(Number); if (lat) map.setView([lat, lng], +p.get("z") || 14); }
   else if (p.has("z")) map.setZoom(+p.get("z"));
   if (i >= 0) { setEra(i, true); return true; }
@@ -1136,7 +1166,7 @@ Promise.all([
   buildAnnoLayer();
   buildRoadLayer();
   applyAllGrades();
-  if (!applyHash()) setEra(ERAS.length - 1, true);
+  if (!applyHash()) setEra(0, true);   // 首访落在 1855: 零外网依赖即显, 第一眼就是本站独有的内容
   else buildPoiLayer();
   // 分享链接一键开导览: #tour=1 (标志在脚本开头已捕获, 防 updateHash 抹掉)
   if (TOUR_AUTOSTART)

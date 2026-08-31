@@ -5,6 +5,7 @@ const suites = [
   ["roads(路名过滤)", "./roads.test.mjs"],
   ["narr(导览配音)", "./narr.test.mjs"],
   ["switch(换代淡入/预载)", "./switch.test.mjs"],
+  ["landing(落点/自托管)", "./landing.test.mjs"],
 ];
 
 let total = 0, failed = 0, suiteFailed = 0;
