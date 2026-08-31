@@ -301,10 +301,10 @@ const map = L.map("map", {
 const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   { attribution: OSM_ATTR, maxZoom: 19 }).addTo(map);
 
-/* 瓦片容器淡入淡出 */
-function fadeContainer(layer, op) {
+/* 瓦片容器淡入淡出; instant 用于需要跳变不过渡的场合(如进场前先归零) */
+function fadeContainer(layer, op, instant) {
   const c = layer.getContainer ? layer.getContainer() : layer.getElement();
-  if (c) { c.style.transition = `opacity ${FADE_MS}ms`; }
+  if (c) { c.style.transition = instant ? "none" : `opacity ${FADE_MS}ms`; }
   layer.setOpacity(op);
 }
 
@@ -701,28 +701,97 @@ function makeLayer(e) {
   return L.imageOverlay(MAPS_DIR + e.file, BOUNDS, { attribution: e.attribution, opacity: 0 });
 }
 
-/* ---------------- 时代切换（焦点层 + 单选淡入淡出）---------------- */
+/* ---------------- 时代切换（焦点层 + 就绪后交叉淡化）----------------
+   旧实现直接淡入: 瓦片没到位时先淡入一层空底色再逐块蹦。现在进场层等
+   'load'(视野内瓦片齐了)或 400ms 兜底才淡入; 旧层延迟 250ms 退场,
+   新层秒就绪时近乎无缝交叉淡化, 慢时也只露 250ms 底图而不黑屏。 */
+let eraToken = 0;
 function setEra(i, instant) {
   i = Math.max(0, Math.min(ERAS.length - 1, i));
   currentEra = i;
-  if (compareMode && ERAS[i].isTile) toggleCompare();   // 焦点切到 2025: 卷帘失去比较对象, 自动关闭
+  const tok = ++eraToken;
+  if (compareMode && ERAS[i].isTile) {   // 焦点切到 2025: 卷帘失去比较对象, 直接收卷帘不切焦点
+    compareMode = false; applySwipe();
+  }
   document.getElementById("slider").value = i;
-  ERAS.forEach((e, j) => {
-    if (e.isTile) return;   // OSM 底图不参与单选切换, 供半透明叠加透出
-    setLayerOpacity(j, j === i ? 1 : 0);
-  });
   const e = ERAS[i];
+  if (!e.isTile) {
+    if (!e.layer) { e.layer = makeLayer(e); e.layer.addTo(map); applyGrade(e.layer, e.year); }
+    showEraLayer(e, instant, tok);
+  }
+  const retireDelay = instant || e._ready ? 0 : 250;
+  setTimeout(() => {
+    if (tok !== eraToken) return;
+    ERAS.forEach((en, j) => {
+      if (en.isTile || j === i || !en.layer || en.opacity === 0) return;
+      en.opacity = 0;
+      fadeContainer(en.layer, 0);
+    });
+    syncLayerPanelUI(i);
+  }, retireDelay);
   document.getElementById("era-label").innerHTML =
     `${e.title_short}<small>${e.isTile ? "OSM 现状底图" : e.title}</small>`;
   document.querySelectorAll("#ticks span").forEach(el =>
     el.style.color = +el.dataset.i === i ? "#e8b04b" : "#888");
-  document.querySelectorAll(".layer-row").forEach((r, j) =>
-    r.classList.toggle("focus", j === i));
   buildPoiLayer();
   updateAnno(ERAS[i].year);
   updateRoadLabels(ERAS[i].year, map.getZoom());   // 切年代不触发 moveend, 路名层须同频刷新
   syncLensLayer();
   updateHash();
+  prefetchNeighbors(i);
+}
+/* 进场层: 已就绪→交叉淡化; 未就绪→等 'load' 或 400ms 兜底 */
+function showEraLayer(e, instant, tok) {
+  const la = e.layer;
+  const done = () => {
+    if (tok !== eraToken) return;
+    clearTimeout(e._showTimer);
+    e.opacity = 1;
+    syncLayerPanelUI(currentEra);
+    fadeContainer(la, 1);
+  };
+  if (e._ready || instant) { done(); return; }
+  const c = la.getContainer ? la.getContainer() : la.getElement();
+  if (c) c.style.transition = "none";   // 等待期不让学生看见半透明入场
+  la.setOpacity(0);
+  if (!e._loadHooked) {
+    e._loadHooked = true;
+    la.on("load", () => { e._ready = true; if (ERAS[currentEra] === e) done(); });
+  }
+  clearTimeout(e._showTimer);
+  e._showTimer = setTimeout(done, 400);   // 网络慢时最多干等 400ms, 之后边淡边出(同旧行为)
+}
+/* 面板勾选/滑条与焦点层状态对齐(时间轴=只看该层) */
+function syncLayerPanelUI(i) {
+  ERAS.forEach((en, j) => {
+    if (en.isTile || !en._cb) return;
+    en._cb.checked = j === i || en.opacity > 0;
+    en._op.value = Math.round((j === i ? 1 : en.opacity) * 100);
+    en._row.classList.toggle("focus", j === i);
+  });
+}
+/* 受控预载: 用 Image() 预热浏览器缓存, 不建 Leaflet 层(避免 opacity0 层也拉瓦片的失控请求) */
+function prefetchTiles(year, center, zoom, span) {
+  if (!year) return;
+  const e = ERAS.find(x => x.year === year);
+  if (!e || !e.tiled) return;
+  const z = Math.max(12, Math.min(16, Math.round(zoom || 14)));
+  span = span ?? 1;
+  const org = map.project(L.latLng(center), z).divideBy(256).floor();
+  for (let dx = -span; dx <= span; dx++)
+    for (let dy = -span; dy <= span; dy++) {
+      const x = org.x + dx, y = org.y + dy;
+      if (x < 0 || y < 0 || x >= (1 << z) || y >= (1 << z)) continue;
+      const im = new Image();
+      im.src = `${TILE_DIR}${year}/${z}/${x}/${y}.webp?v=${TILE_VER}`;
+    }
+}
+function prefetchNeighbors(i) {
+  const z = map.getZoom();
+  [i - 1, i + 1].forEach(j => {
+    const en = ERAS[j];
+    if (en && !en.isTile && !en._ready) prefetchTiles(en.year, map.getCenter(), z, 1);
+  });
 }
 
 /* ---------------- 卷帘对比：历史层(左) vs 2025(右) ----------------
@@ -785,11 +854,21 @@ function updateLensTag() {
   const d = Math.min(map.getZoom() + 2, 19) - map.getZoom();
   document.getElementById("lens-tag").textContent = `🔍 ${focusYear()} · +${d}级`;
 }
+/* 镜头里只挂当前代一层: opacity0 的层 Leaflet 照样拉瓦片, 六层全挂会让
+   鼠标每动一格都放大成 6 倍请求; 不在场的层直接不 addTo */
 function syncLensLayer() {
   if (!lensMap) return;
   const isOsm = ERAS[currentEra]?.isTile;
-  Object.entries(lensLayers).forEach(([y, l]) => l.setOpacity(!isOsm && +y === focusYear() ? 1 : 0));
-  if (lensOsm) lensOsm.setOpacity(isOsm ? 1 : 0);
+  const y = ERAS[currentEra]?.year;
+  Object.entries(lensLayers).forEach(([ky, l]) => {
+    const active = !isOsm && +ky === y;
+    if (active && !lensMap.hasLayer(l)) l.addTo(lensMap);
+    else if (!active && lensMap.hasLayer(l)) lensMap.removeLayer(l);
+  });
+  if (lensOsm) {
+    if (isOsm && !lensMap.hasLayer(lensOsm)) lensOsm.addTo(lensMap);
+    else if (!isOsm && lensMap.hasLayer(lensOsm)) lensMap.removeLayer(lensOsm);
+  }
   updateLensTag();
 }
 function toggleLens() {
@@ -801,11 +880,11 @@ function toggleLens() {
         scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false,
         minZoom: 11, maxZoom: 19, center: map.getCenter(), zoom: Math.min(map.getZoom() + 2, 19) });
       lensOsm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-        { maxZoom: 19, opacity: 0 }).addTo(lensMap);   // 2025 焦点时镜头里也有内容
+        { maxZoom: 19, opacity: 0 });   // 2025 焦点时镜头里也有内容
       ERAS.forEach(e => {
         if (e.isTile || !e.tiled) return;
         lensLayers[e.year] = L.tileLayer(`${TILE_DIR}${e.year}/{z}/{x}/{y}.webp?v=${TILE_VER}`,
-          { bounds: L.latLngBounds(BOUNDS), maxNativeZoom: 16, maxZoom: 19, opacity: 0 }).addTo(lensMap);
+          { bounds: L.latLngBounds(BOUNDS), maxNativeZoom: 16, maxZoom: 19, opacity: 0 });
       });
     }
     lensWrap.style.display = "block";
@@ -908,6 +987,8 @@ function tourGo(i) {
   const nm = narr.manifest && narr.manifest.stops[tourIdx];
   if (narr.on && nm) dwell = Math.max(dwell, Math.round((nm.dur + 1.6) * 1000));
   narrPlay(tourIdx);
+  const nx = TOUR_STOPS[tourIdx + 1];   // 停留期间预取下一站视野的瓦片, 到站不空屏
+  if (nx && nx.year !== s.year) prefetchTiles(nx.year, nx.center, nx.zoom, 1);
   tourTimer = setTimeout(() => {
     if (!tourOn) return;
     if (tourIdx >= TOUR_STOPS.length - 1) exitTour();
@@ -1060,12 +1141,25 @@ Promise.all([
   // 分享链接一键开导览: #tour=1 (标志在脚本开头已捕获, 防 updateHash 抹掉)
   if (TOUR_AUTOSTART)
     setTimeout(enterTour, 600);
+  // 怠速预载: 六代总览级(z12-14 各 3×3)共约 135 张/≈2MB, 之后总览换任何年代都秒开;
+  // 排在首屏渲染之后, 不跟首屏抢带宽
+  const whenIdle = window.requestIdleCallback || (f => setTimeout(f, 1500));
+  whenIdle(() => {
+    const c = map.getCenter();
+    ERAS.forEach(en => { if (!en.isTile && !en._ready) { prefetchTiles(en.year, c, 12, 0); prefetchTiles(en.year, c, 13, 1); prefetchTiles(en.year, c, 14, 1); } });
+  }, { timeout: 6000 });
 }).catch(e => {
   document.getElementById("era-label").innerHTML = "meta.json 加载失败<br><small>请先运行 scripts/fetch_maps.py</small>";
 });
 
 /* ---------------- 控件 ---------------- */
-document.getElementById("slider").addEventListener("input", e => setEra(+e.target.value));
+/* 滑杆拖动每 tick 全量重建 POI/重启过渡太浪费, rAF 合帧后再切 */
+let sliderRaf = 0;
+document.getElementById("slider").addEventListener("input", e => {
+  const v = +e.target.value;
+  if (sliderRaf) return;
+  sliderRaf = requestAnimationFrame(() => { sliderRaf = 0; if (v !== currentEra) setEra(v); });
+});
 document.getElementById("btn-play").addEventListener("click", togglePlay);
 document.getElementById("btn-compare").addEventListener("click", toggleCompare);
 document.getElementById("btn-lens").addEventListener("click", toggleLens);

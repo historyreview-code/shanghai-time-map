@@ -4,6 +4,7 @@ const suites = [
   ["smoke2(批注显影/echo)", "./smoke2.test.mjs"],
   ["roads(路名过滤)", "./roads.test.mjs"],
   ["narr(导览配音)", "./narr.test.mjs"],
+  ["switch(换代淡入/预载)", "./switch.test.mjs"],
 ];
 
 let total = 0, failed = 0, suiteFailed = 0;
