@@ -1,0 +1,13 @@
+{
+  "name": "shanghai-time-map-tests",
+  "private": true,
+  "type": "module",
+  "description": "上海时间地图 jsdom 回归测试（批注显影/年代门控/路名过滤/导览配音）",
+  "scripts": {
+    "test": "node tests/run.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.0",
+    "leaflet": "1.9.4"
+  }
+}

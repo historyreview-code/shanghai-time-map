@@ -10,3 +10,6 @@ maps/uploads/
 # QA 试验台产物(可用 scripts/make_qa_offline.py 重建)
 maps/osmstub/
 _qa_offline.html
+
+# 测试依赖
+node_modules/
